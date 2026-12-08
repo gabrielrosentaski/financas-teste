@@ -44,7 +44,22 @@
   #fila { margin:0 18px 12px; background:#2a2414; color:#f3d79b; border:1px solid #4a3d1c; border-radius:10px; padding:9px 12px; font-size:13px; display:none; }
   #fila button { background:none; border:0; color:var(--destaque); font-weight:bold; margin-left:8px; cursor:pointer; font-size:13px; }
   #btnMeusFixos { margin-left:6px; }
+  #btnOlho { background:none; border:1px solid var(--linha); color:var(--texto2); border-radius:10px; width:40px; height:40px; cursor:pointer; padding:0; flex:0 0 auto; }
+  #btnOlho svg, .olhoSenha svg { width:20px; height:20px; display:block; margin:auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #btnOlho[aria-pressed="true"] { color:var(--texto); border-color:var(--destaque); }
+  .campoSenha { position:relative; display:block; flex:1; min-width:0; }
+  .campoSenha input { width:100%; box-sizing:border-box; padding-right:46px !important; }
+  .olhoSenha { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:38px; height:38px; background:none; border:0; color:var(--texto2); cursor:pointer; padding:0; border-radius:8px; }
+  .olhoSenha:hover, .olhoSenha[aria-pressed="true"] { color:var(--texto); }
+  @media (max-width:560px) { .topo { gap:8px !important; } #btnOlho, #engrenagem { width:36px; height:36px; } #seloTeste { font-size:9px; padding:4px 5px; letter-spacing:.3px; } }
 </style>
+<script>
+/* ===== Ocultar valores (olhinho do topo): a escolha fica guardada neste aparelho ===== */
+var OCULTO = (function () { try { return localStorage.getItem('bd_ocultar') === '1'; } catch (e) { return false; } })();
+var MASCARA = 'R$ •••••';
+// troca qualquer "R$ 1.234,56" de um texto pronto pela máscara (histórico, fila de envio…)
+function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.]+(,\d+)?/g, MASCARA) : t; }
+</script>
 <script>
 /* ============================================================
  *  CONTROLE FINANCEIRO — "servidor" da versão com banco de dados
@@ -1800,6 +1815,21 @@
 
 </script>
 <script>
+/* ===== Olhinho dos campos de senha: mostra o que foi digitado para conferir ===== */
+var OLHO_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>', OLHO_X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+function olhosSenha(raiz) {
+  (raiz || document).querySelectorAll('input[type=password]').forEach(function (inp) {
+    if (inp.parentNode.classList.contains('campoSenha')) return;
+    var w = document.createElement('span'); w.className = 'campoSenha';
+    inp.parentNode.insertBefore(w, inp); w.appendChild(inp);
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'olhoSenha';
+    function pinta(ve) { b.innerHTML = ve ? OLHO_X_SVG : OLHO_SVG; b.setAttribute('aria-pressed', ve ? 'true' : 'false'); b.title = ve ? 'Esconder a senha' : 'Mostrar a senha'; b.setAttribute('aria-label', b.title); }
+    pinta(false);
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });   // não tira o cursor do campo
+    b.addEventListener('click', function (e) { e.stopPropagation(); var ve = inp.type === 'password'; inp.type = ve ? 'text' : 'password'; pinta(ve); });
+    w.appendChild(b);
+  });
+}
 /* ===== Ponte entre a tela e o banco (substitui o google.script.run) ===== */
 (function () {
   var FILA = 'bd_fila_v1';
@@ -1839,13 +1869,14 @@
       mostrarFila(); if (g.length) enviarFila();
     });
   }
+  window.redesenharBD = function () { mostrarFila(); if (tela === 'fixos' && $('bdFxLista')) desenharFixos(); };
   function mostrarFila() {
     var el = $('fila'); if (!el) return;
     var n = ler(FILA, []).length;
     if (!n && !ultimoErro) { el.style.display = 'none'; return; }
     el.style.display = 'block'; el.innerHTML = '';
     var t = document.createElement('span');
-    t.textContent = n ? (enviando ? 'Enviando ' + n + ' lançamento(s)…' : n + ' lançamento(s) aguardando internet') : ultimoErro;
+    t.textContent = n ? (enviando ? 'Enviando ' + n + ' lançamento(s)…' : n + ' lançamento(s) aguardando internet') : semValores(ultimoErro);
     el.appendChild(t);
     var b = document.createElement('button'); b.type = 'button';
     b.textContent = n ? 'Enviar agora' : 'OK';
@@ -1961,6 +1992,7 @@
           '<div class="botoes"><button type="button" class="bSec" data-bd="fechar">Fechar</button><button type="button" class="bPri" data-bd="fxSalvar">Salvar fixo</button></div>';
     }
     $('bdCaixa').innerHTML = h;
+    olhosSenha($('bdCaixa'));
     $('bdFundo').classList.add('ve');
     if (aviso) msg(aviso, 'erro');
     if (qual === 'fixos') carregarFixos();
@@ -1973,7 +2005,7 @@
       FX.lista = r[0].slice(); FX.dados = r[1]; FX.edit = -1; desenharFixos(); formFixo();
     }).catch(function (e) { msg('Não deu certo: ' + e.message, 'erro'); if (e.login) abrir('login', e.message); });
   }
-  function R(v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+  function R(v) { if (OCULTO) return MASCARA; return 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
   function desenharFixos() {
     $('bdFxLista').innerHTML = FX.lista.length ? FX.lista.map(function (f, i) {
       return '<div class="fx"><div><b>' + esc(f.desc) + '</b>' + (f.ativo === false ? ' <small style="display:inline">(desligado)</small>' : '') +
@@ -2672,6 +2704,7 @@
       <path fill="#f0ecec" d="M967 386L1370 610L967 852L558 613ZM555 632L956 866V1324L555 1094ZM979 866L1378 632V1093L977 1324Z"/>
     </svg></span>
   <div class="tit"><h1 id="tituloSec">Controle Financeiro</h1><div class="per"><span id="subtitulo">Carregando…</span> <span id="atualizando" style="display:none">· atualizando…</span></div></div>
+  <button type="button" id="btnOlho" aria-pressed="false" aria-label="Esconder os valores" title="Esconder os valores"></button>
 </div>
 
 <div class="grade">
@@ -3174,8 +3207,8 @@ var IMP = (function () {
   var C = { linha:'#2a2b35', zero:'#3a3b47', mudo:'#8b8a85', texto:'#f0efec', texto2:'#c3c2b7', outras:'#6b6a66', cartao:'#1a1b23' };
   var brl = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
   var brlC = new Intl.NumberFormat('pt-BR', { notation:'compact', maximumFractionDigits:1 });
-  function R(n) { return brl.format(n || 0); }
-  function RC(n) { return 'R$ ' + brlC.format(n || 0); }
+  function R(n) { return OCULTO ? MASCARA : brl.format(n || 0); }
+  function RC(n) { return OCULTO ? MASCARA : 'R$ ' + brlC.format(n || 0); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
   // Deixa o botão "trabalhando" (rodinha + texto, sem aceitar outro clique). Devolve a função que solta o botão.
   function ocupar(b, txt) {
@@ -3208,6 +3241,26 @@ var IMP = (function () {
   });
   addEventListener('scroll', function () { tip.style.display = 'none'; }, true);
   function linhaTip(cor, nome, valor) { return '<div><i style="background:' + cor + '"></i>' + esc(nome) + ': ' + R(valor) + '</div>'; }
+
+  // ---------------- olhinho do topo: esconde / mostra os valores ----------------
+  function pintarOlho() {
+    var b = $('btnOlho'); if (!b) return;
+    b.innerHTML = OCULTO ? OLHO_X_SVG : OLHO_SVG;
+    b.setAttribute('aria-pressed', OCULTO ? 'true' : 'false');
+    b.title = OCULTO ? 'Mostrar os valores' : 'Esconder os valores'; b.setAttribute('aria-label', b.title);
+    document.body.classList.toggle('oculto', OCULTO);
+  }
+  function alternarOcultar() {
+    OCULTO = !OCULTO;
+    try { localStorage.setItem('bd_ocultar', OCULTO ? '1' : '0'); } catch (e) {}
+    pintarOlho();
+    tip.style.display = 'none';
+    [function () { if (P) desenharPainel(); }, function () { if (LISTA) desenharLista(); }, function () { if (D) desenharCx(); },
+     function () { if (D) desenharFavs(); }, function () { if (HIST_ULT) desenharHist(HIST_ULT); }, function () { desenharEnvio(); },
+     function () { if (D && document.body.getAttribute('data-aba') === 'cadastros') desenharCad(); },
+     function () { if (window.redesenharBD) window.redesenharBD(); }]
+      .forEach(function (f) { try { f(); } catch (e) {} });
+  }
 
   function setAba(a) {
     document.body.setAttribute('data-aba', a); lembrar('aba', a);
@@ -4309,9 +4362,11 @@ var IMP = (function () {
     $('subAddBox').classList.toggle('ve', !!pode);
   }
   function mostrar(t, html) { var m = $('msg'); m.className = 'msg ' + t; m.innerHTML = html; }
+  var HIST_ULT = null;
   function desenharHist(h) {
+    HIST_ULT = h;
     $('hist').innerHTML = (!h || !h.length) ? '<div style="color:var(--mudo)">Nada lançado por aqui ainda.</div>' :
-      h.slice(0, 8).map(function (r) { return '<div><span>' + esc(r.texto) + '</span><button type="button" data-id="' + esc(r.id) + '">desfazer</button></div>'; }).join('');
+      h.slice(0, 8).map(function (r) { return '<div><span>' + esc(semValores(r.texto)) + '</span><button type="button" data-id="' + esc(r.id) + '">desfazer</button></div>'; }).join('');
   }
   function desfazer(id, b) {
     var solta = ocupar(b, 'desfazendo…');
@@ -4381,7 +4436,7 @@ var IMP = (function () {
   // ---------------- lançamentos a caminho da planilha ----------------
   var ENVIO = [];
   function resumoLanc(l, resg) {
-    var v = 'R$ ' + String(l.valor).trim();
+    var v = OCULTO ? MASCARA : 'R$ ' + String(l.valor).trim();
     if (l.tipo === 'Cartão') return 'Cartão · ' + v + ' · ' + (String(l.descricao || '').trim() || l.categoria);
     if (resg) return 'Resgate · ' + v + ' · ' + l.subcategoria + (l.gasto ? ' + gasto em ' + l.gasto.categoria : '');
     return l.tipo + ' · ' + v + ' · ' + l.categoria + (String(l.subcategoria || '').trim() ? ' / ' + String(l.subcategoria).trim() : '');
@@ -5151,6 +5206,8 @@ var IMP = (function () {
       IMPS.nome = 'texto colado'; $('impPrevia').style.display = 'none';
       processarTexto($('impTexto').value, 'colado.txt', false);
     });
+    olhosSenha($('impSenhaBox'));
+    pintarOlho(); $('btnOlho').addEventListener('click', alternarOcultar);
     $('impAbrirPdf').addEventListener('click', function () { abrirPdf($('impSenha').value); });
     $('impSenha').addEventListener('keydown', function (e) { if (e.key === 'Enter') abrirPdf($('impSenha').value); });
     $('impModo').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) setModoImp(b.dataset.m); });
