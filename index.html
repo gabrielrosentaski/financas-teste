@@ -2065,7 +2065,44 @@
     mostrarFila();
     setTimeout(enviarFila, 1500);
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+    avisoDeAtualizacao();
   });
+
+  // ---------- Aviso "Nova versão disponível" ----------
+  // Guarda uma "impressão digital" do app que está aberto e, de tempos em tempos (e sempre que o app volta
+  // para a tela), baixa de novo a página do GitHub e compara. Se mudou, mostra uma faixa com o botão Atualizar.
+  function avisoDeAtualizacao() {
+    if (!window.fetch || location.protocol === 'file:') return;
+    var base = null, avisado = false, checando = false, ultima = 0;
+    function digital(t) { var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return t.length + ':' + h; }
+    function baixar() {
+      return fetch(location.pathname + '?checar=' + Date.now(), { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); }).then(digital);
+    }
+    function checar() {
+      var agora = Date.now();
+      if (avisado || checando || !navigator.onLine || agora - ultima < 60000) return;
+      checando = true; ultima = agora;
+      if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(function (r) { if (r) r.update().catch(function () {}); }).catch(function () {});
+      baixar().then(function (d) {
+        if (base === null) base = d;
+        else if (d !== base) mostrar();
+      }).catch(function () {}).then(function () { checando = false; });
+    }
+    function mostrar() {
+      if (avisado) return; avisado = true;
+      var f = document.createElement('div');
+      f.id = 'avisoAtualizar'; f.setAttribute('role', 'status');
+      f.innerHTML = '<span>Nova atualização disponível</span><button type="button" id="btnAtualizar">Atualizar</button><button type="button" class="fechar" aria-label="Agora não">×</button>';
+      document.body.appendChild(f);
+      f.querySelector('#btnAtualizar').onclick = function () { this.disabled = true; this.textContent = 'Atualizando…'; location.reload(); };
+      f.querySelector('.fechar').onclick = function () { f.remove(); };
+    }
+    setTimeout(checar, 3000);                                   // primeira leitura: guarda a versão aberta
+    setInterval(checar, 15 * 60000);                            // e confere a cada 15 minutos
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) checar(); });   // e ao voltar para o app
+    window.addEventListener('online', checar);
+  }
 })();
 </script>
 
@@ -2078,6 +2115,12 @@
     --ent:#3987e5; --sai:#d95926; --eco:#199e70; --ct:#9085e9; --cor:var(--sai);
   }
   * { box-sizing:border-box; }
+  #avisoAtualizar { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom)); z-index:9999;
+    display:flex; align-items:center; gap:10px; max-width:calc(100% - 24px); padding:10px 10px 10px 16px; border-radius:14px;
+    background:var(--marca2); color:#fff; box-shadow:0 6px 24px rgba(0,0,0,.45); font-size:14px; }
+  #avisoAtualizar span { white-space:nowrap; }
+  #avisoAtualizar #btnAtualizar { background:#fff; color:var(--marca); border:0; border-radius:10px; padding:8px 14px; font-weight:bold; font-size:14px; cursor:pointer; }
+  #avisoAtualizar .fechar { background:none; border:0; color:#fff; font-size:20px; line-height:1; padding:4px 6px; cursor:pointer; opacity:.8; }
   body { margin:0; background:var(--pagina); color:var(--texto); font:14px/1.4 Arial, sans-serif; }
   button { font-family:inherit; }
 
