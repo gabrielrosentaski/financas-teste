@@ -739,17 +739,21 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     var cxIni = c['Economia'].reduce(function (s, k) { return s + N(ini.cx[k]); }, 0);
     var sa = ini.conta, pa = ini.conta, cx = cxIni;
     p.meses = porMes.map(function (lst, i) {
-      var o = { e: 0, s: 0, g: 0, r: 0, ar: 0, ap: 0, gp: 0 };
+      var o = { e: 0, s: 0, g: 0, r: 0, ar: 0, ap: 0, gp: 0, fl: 0 };
       lst.forEach(function (r) {
         var v = N(r.valor), pend = ehPend(r.status);
+        if (r.tipo === 'Saída' && /fatura/i.test(r.subcategoria)) o.fl += v;
         if (r.tipo === 'Entrada') { if (pend) o.ar += v; else if (r.categoria === RESG) o.r += v; else o.e += v; }
         else if (r.tipo === 'Saída') { if (pend) o.ap += v; else o.s += v; }
         else { if (pend) o.gp += v; else o.g += v; }
       });
       var fat = cts.reduce(function (s, ct) { return s + parcela(ct, ano, i); }, 0);
-      var sm = o.e + o.r - o.s - o.g, pm = sm + o.ar - o.ap - o.gp;
+      // fatura em aberto: a parte da fatura do mês que ainda não foi lançada como saída (paga ou pendente).
+      // Só do mês atual em diante; meses que já passaram ficam como estão (a fatura já foi paga).
+      var fa = ano > hoje.getFullYear() || (ano === hoje.getFullYear() && i >= hoje.getMonth()) ? Math.max(0, r2(fat - o.fl)) : 0;
+      var sm = o.e + o.r - o.s - o.g, pm = sm + o.ar - o.ap - o.gp - fa;
       sa += sm; pa += pm; cx += o.g - o.r;
-      return { e: o.e, s: o.s, g: o.g, r: o.r, gl: o.g - o.r, sm: sm, sa: sa, ar: o.ar, ap: o.ap, fat: fat, pm: pm, pa: pa, cx: cx };
+      return { e: o.e, s: o.s, g: o.g, r: o.r, gl: o.g - o.r, sm: sm, sa: sa, ar: o.ar, ap: o.ap, fat: fat, fa: fa, pm: pm, pa: pa, cx: cx };
     });
 
     // por categoria (gasto = saídas não pendentes sem a fatura + parcelas do cartão)
@@ -827,7 +831,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     movCaixinhas(p, porMes);
     p.cxZero = (aj.cxZero || {})[ano] || null;
     try { p.metaEco = metaEcoPainel(aj, porMes); } catch (e) { p.metaEco = null; }
-    try { p.prev = previsao(porMes, ano); } catch (e) { p.prev = null; }
+    try { p.prev = previsao(porMes, ano, p.meses); } catch (e) { p.prev = null; }
     return p;
   }
 
@@ -863,7 +867,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return out;
   }
 
-  function previsao(porMes, ano) {
+  function previsao(porMes, ano, meses) {
     var hoje = new Date();
     if (hoje.getFullYear() !== ano) return null;
     var i = hoje.getMonth(), lst = porMes[i];
@@ -884,9 +888,11 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
         if (r.tipo === 'Saída' && !r.fixo && !/fatura/i.test(r.subcategoria) && dd <= dia) o.varReal += v;
       }
     });
+    o.fatAberta = meses && meses[i] ? meses[i].fa || 0 : 0;
+    if (o.fatAberta) pend[Math.min(dia + 1, diasMes) - 1] -= o.fatAberta;
     o.porDia = o.varReal / Math.max(dia, 1);
     o.proj = o.porDia * faltam;
-    o.semProj = o.ent + o.entPend - o.sai - o.saiPend - o.eco - o.ecoPend;
+    o.semProj = o.ent + o.entPend - o.sai - o.saiPend - o.fatAberta - o.eco - o.ecoPend;
     o.saldo = o.semProj - o.proj;
     o.limite = faltam > 0 ? o.semProj / faltam : null;
     o.mes = i; o.dia = dia; o.diasMes = diasMes; o.faltam = faltam;
@@ -3972,8 +3978,9 @@ var IMP = (function () {
         '<div class="ritmo"><div><span class="mini">Gasto variável por dia</span><b>' + R(pv.porDia) + '</b></div>' +
         '<div><span class="mini">Para fechar no zero</span><b class="' + (limOk ? '' : 'neg') + '">' + (pv.limite === null ? '—' : limOk ? 'até ' + R(pv.limite) + '/dia' : 'já no negativo') + '</b>' +
         (pv.limite > 0 ? '<div class="barra" style="margin-top:6px"><div style="width:' + pct + '%;background:' + (pv.porDia > pv.limite ? 'var(--neg)' : 'var(--ok)') + '"></div></div>' : '') + '</div></div>' +
-        '<table>' + [['Entradas (recebidas + a receber)', pv.ent + pv.entPend], ['Saídas pagas', -pv.sai], ['Saídas pendentes', -pv.saiPend],
-                     ['Economia (guardada + a guardar)', -(pv.eco + pv.ecoPend)], ['Gasto variável previsto (' + pv.faltam + ' dias × ' + R(pv.porDia) + ')', -pv.proj]]
+        '<table>' + [['Entradas (recebidas + a receber)', pv.ent + pv.entPend], ['Saídas pagas', -pv.sai], ['Saídas pendentes', -pv.saiPend]]
+                     .concat(pv.fatAberta ? [['Fatura do cartão (ainda não lançada)', -pv.fatAberta]] : []).concat([
+                     ['Economia (guardada + a guardar)', -(pv.eco + pv.ecoPend)], ['Gasto variável previsto (' + pv.faltam + ' dias × ' + R(pv.porDia) + ')', -pv.proj]])
           .map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + R(r[1]) + '</td></tr>'; }).join('') +
         '<tr class="t"><td>Saldo previsto</td><td class="' + (pv.saldo < 0 ? 'neg' : '') + '">' + R(pv.saldo) + '</td></tr></table>';
       gPrevFig(pv);
