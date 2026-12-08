@@ -93,7 +93,7 @@
   function gravarLS(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   // Banco deste app. Preenchido = quem instala não precisa colar nada (a chave pública não é senha: sem login não abre nada).
   // Vazio = o app pede o endereço e a chave na primeira vez.
-  var BANCO_PADRAO = { url: '', chave: '' };
+  var BANCO_PADRAO = { url: 'https://gxyqizsjbdinljwmktpa.supabase.co', chave: 'sb_publishable_F6hrkmCtGytlv5580Mo2tg_NOqr9dcf' };
   function conf() {
     var c = lerLS(K_CFG, null);
     if (c && c.url && c.chave) return c;
