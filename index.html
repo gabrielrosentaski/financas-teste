@@ -33,6 +33,9 @@
   #bdCaixa .bSec { background:var(--pagina); color:var(--texto2); border:1px solid var(--linha) !important; }
   #bdCaixa .bPerigo { background:#5a1e1e; color:#ffd7d7; }
   #bdMsg { margin-top:10px; font-size:13px; min-height:18px; white-space:pre-line; }
+  #bdCaixa .bdLinks { display:flex; flex-direction:column; align-items:center; gap:2px; margin-top:10px; }
+  #bdCaixa .bdLinks button { background:none; border:0; color:var(--texto2); font-size:14px; padding:9px 6px; cursor:pointer; }
+  #bdCaixa .bdLinks b { color:#c58ee0; }
   #bdCaixa .fx { display:flex; gap:8px; align-items:center; justify-content:space-between; border-bottom:1px solid var(--linha); padding:8px 0; font-size:13px; }
   #bdCaixa .fx small { color:var(--mudo); display:block; }
   #bdCaixa .fx button { background:none; border:1px solid var(--linha); color:var(--texto2); border-radius:8px; padding:6px 9px; cursor:pointer; }
@@ -88,7 +91,14 @@
   var K_CFG = 'bd_cfg_v1', K_SES = 'bd_sessao_v1', K_ANO = 'bd_ano_uso_v1';
   function lerLS(k, p) { try { var v = JSON.parse(localStorage.getItem(k) || 'null'); return v === null ? p : v; } catch (e) { return p; } }
   function gravarLS(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-  function conf() { return lerLS(K_CFG, null); }
+  // Banco deste app. Preenchido = quem instala não precisa colar nada (a chave pública não é senha: sem login não abre nada).
+  // Vazio = o app pede o endereço e a chave na primeira vez.
+  var BANCO_PADRAO = { url: 'https://gxyqizsjbdinljwmktpa.supabase.co', chave: 'sb_publishable_F6hrkmCtGytlv5580Mo2tg_NOqr9dcf' };
+  function conf() {
+    var c = lerLS(K_CFG, null);
+    if (c && c.url && c.chave) return c;
+    return BANCO_PADRAO.url && BANCO_PADRAO.chave ? BANCO_PADRAO : null;
+  }
   function sessao() { return lerLS(K_SES, null); }
 
   function erroLogin(msg) { var e = new Error(msg || 'Entre com o seu e-mail e senha.'); e.login = true; return e; }
@@ -121,7 +131,7 @@
     if (!r.ok) {
       var m = (r.j && (r.j.error_description || r.j.msg || r.j.message)) || '';
       if (/invalid login|invalid_grant|invalid credentials/i.test(m + (r.j && r.j.error_code || ''))) throw erroLogin('E-mail ou senha errados.');
-      if (/not confirmed/i.test(m)) throw erroLogin('Este e-mail ainda não foi confirmado. No Supabase, crie o usuário com "Auto Confirm User" marcado.');
+      if (/not confirmed/i.test(m)) throw erroLogin('Este e-mail ainda não foi confirmado. Abra o e-mail que o app mandou e toque no link.');
       if (r.status === 401 || r.status === 403) throw new Error('A chave do banco não foi aceita. Confira a chave em ⚙.');
       throw new Error('Não consegui entrar (' + r.status + (m ? ': ' + m : '') + ').');
     }
@@ -130,6 +140,65 @@
     return { email: r.j.user && r.j.user.email };
   }
   function sair() { gravarLS(K_SES, null); limparCache(); }
+
+  // ---------- criar conta, esqueci a senha, trocar a senha ----------
+  function erroAuth(r) { var j = r.j || {}; return String(j.error_code || '') + ' ' + String(j.msg || j.error_description || j.message || ''); }
+  function voltarPara() { try { return location.origin + location.pathname; } catch (e) { return ''; } }
+  function comVolta(caminho) { var v = voltarPara(); return caminho + (/^https?:/.test(v) ? '?redirect_to=' + encodeURIComponent(v) : ''); }
+  async function cadastrar(email, senha, convite) {
+    var r = await http('POST', comVolta('/auth/v1/signup'),
+                       { email: String(email || '').trim(), password: String(senha || ''), data: { convite: String(convite || '').trim() } });
+    if (!r.ok) {
+      var t = erroAuth(r);
+      if (/signup_disabled|signups not allowed/i.test(t)) throw new Error('O cadastro está fechado neste app. Peça para quem te convidou abrir o cadastro.');
+      if (/user_already_exists|already registered|already exists/i.test(t)) throw new Error('Este e-mail já tem conta. Toque em "Já tenho conta: Entrar".');
+      if (/weak_password|at least|characters/i.test(t)) throw new Error('A senha precisa ter pelo menos 6 letras ou números.');
+      if (/email_address_invalid|invalid format|validate email/i.test(t)) throw new Error('Confira o e-mail: parece que falta alguma coisa.');
+      if (/database error saving new user/i.test(t)) throw new Error('Código do convite errado. Confira com quem te convidou (maiúsculas e minúsculas não importam).');
+      if (/email_address_not_authorized|not authorized|sending confirmation/i.test(t))
+        throw new Error('O app não conseguiu mandar o e-mail de confirmação. Peça para quem te convidou desligar "Confirm email" no Supabase.');
+      if (r.status === 429 || /rate.?limit/i.test(t)) throw new Error('Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
+      if (r.status === 401 || r.status === 403) throw new Error('A chave do banco não foi aceita.');
+      throw new Error('Não consegui criar a conta (' + r.status + (t.trim() ? ': ' + t.trim() : '') + ').');
+    }
+    if (r.j && r.j.access_token) { guardarSessao(r.j); limparCache(); return { entrou: true }; }
+    return { entrou: false };                       // "Confirm email" ligado: falta tocar no link do e-mail
+  }
+  async function recuperar(email) {
+    var r = await http('POST', comVolta('/auth/v1/recover'), { email: String(email || '').trim() });
+    if (!r.ok) {
+      if (r.status === 429 || /rate.?limit/i.test(erroAuth(r))) throw new Error('Muitas tentativas seguidas. Espere alguns minutos e tente de novo.');
+      throw new Error('Este app ainda não consegue mandar e-mail. Peça para quem te convidou trocar a sua senha.');
+    }
+  }
+  async function trocarSenha(nova) {
+    var r = await http('PUT', '/auth/v1/user', { password: String(nova || '') }, { Authorization: 'Bearer ' + await token() });
+    if (!r.ok) {
+      var t = erroAuth(r);
+      if (/same_password|different from the old/i.test(t)) throw new Error('A senha nova precisa ser diferente da antiga.');
+      if (/weak_password|at least|characters/i.test(t)) throw new Error('A senha precisa ter pelo menos 6 letras ou números.');
+      if (r.status === 401 || r.status === 403) { gravarLS(K_SES, null); throw erroLogin('Sua sessão expirou. Entre de novo.'); }
+      throw new Error('Não consegui trocar a senha (' + r.status + (t.trim() ? ': ' + t.trim() : '') + ').');
+    }
+  }
+  // Link do e-mail (confirmar o cadastro ou trocar a senha): o Supabase volta para o app com a sessão depois do "#".
+  function temLink() { return /(^#|&)(access_token|error_code|error)=/.test(G.location ? location.hash : ''); }
+  async function lerLink() {
+    if (!temLink()) return null;
+    var p = {};
+    location.hash.replace(/^#/, '').split('&').forEach(function (x) {
+      var i = x.indexOf('='); if (i > 0) p[decodeURIComponent(x.slice(0, i))] = decodeURIComponent(x.slice(i + 1).replace(/\+/g, ' '));
+    });
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    if (p.error || p.error_code)
+      return { erro: /expired|otp/i.test((p.error_code || '') + ' ' + (p.error_description || '')) ? 'Este link já venceu ou já foi usado. Entre com e-mail e senha, ou peça um link novo.'
+                                                                                                       : 'O link não funcionou' + (p.error_description ? ': ' + p.error_description : '.') };
+    var r = await http('GET', '/auth/v1/user', undefined, { Authorization: 'Bearer ' + p.access_token });
+    if (!r.ok) return { erro: 'O link não funcionou. Entre com e-mail e senha.' };
+    guardarSessao({ access_token: p.access_token, refresh_token: p.refresh_token, expires_in: p.expires_in, user: r.j });
+    limparCache();
+    return { tipo: p.type || '', email: r.j && r.j.email };
+  }
   var renovando = null;
   async function renovar() {
     var s = sessao();
@@ -1652,6 +1721,8 @@
   G.BD = {
     conf: conf, configurar: function (url, chave) { gravarLS(K_CFG, { url: String(url).trim().replace(/\/+$/, ''), chave: String(chave).trim() }); limparCache(); },
     sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache,
+    cadastrar: cadastrar, recuperar: recuperar, trocarSenha: trocarSenha, temLink: temLink, lerLink: lerLink,
+    padrao: function () { return !!(BANCO_PADRAO.url && BANCO_PADRAO.chave); },
     fixosListar: fixosListar, fixosGravar: fixosGravar, importarPlanilha: importarPlanilha,
     lerTextoFixos: lerTextoFixos, lerTextoRegras: lerTextoRegras,
     funcoes: {
@@ -1762,17 +1833,50 @@
           '<div id="bdMsg"></div><div class="botoes">' + (c.url ? '<button type="button" class="bSec" data-bd="fechar">Fechar</button>' : '') +
           '<button type="button" class="bPri" data-bd="salvarCfg">Salvar</button></div>';
     } else if (qual === 'login') {
-      h = '<h2>Entrar</h2><p>Use o e-mail e a senha do usuário que você criou no Supabase (Authentication → Users).</p>' +
-          '<label for="bdEmail">E-mail</label><input id="bdEmail" type="email" autocomplete="username" value="' + esc((s && s.email) || '') + '">' +
+      h = '<h2>Entrar</h2><p>Entre com o seu e-mail e a sua senha.</p>' +
+          '<label for="bdEmail">E-mail</label><input id="bdEmail" type="email" autocomplete="username" autocapitalize="off" value="' + esc((s && s.email) || ler('bd_email', '')) + '">' +
           '<label for="bdSenha">Senha</label><input id="bdSenha" type="password" autocomplete="current-password">' +
-          '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bSec" data-bd="config">Trocar o banco</button>' +
-          '<button type="button" class="bPri" data-bd="entrar">Entrar</button></div>';
+          '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bPri" data-bd="entrar">Entrar</button></div>' +
+          '<div class="bdLinks"><button type="button" data-bd="cadastro">Ainda não tem conta? <b>Criar conta</b></button>' +
+          '<button type="button" data-bd="esqueci">Esqueci a senha</button>' +
+          (BD.padrao() ? '' : '<button type="button" data-bd="config">Trocar o banco</button>') + '</div>';
+    } else if (qual === 'cadastro') {
+      h = '<h2>Criar conta</h2><p>Leva 1 minuto. O que você lançar fica só na sua conta: ninguém mais vê.</p>' +
+          '<label for="bdEmail">Seu e-mail</label><input id="bdEmail" type="email" autocomplete="username" autocapitalize="off">' +
+          '<label for="bdSenha">Crie uma senha (pelo menos 6 letras ou números)</label><input id="bdSenha" type="password" autocomplete="new-password">' +
+          '<label for="bdSenha2">Repita a senha</label><input id="bdSenha2" type="password" autocomplete="new-password">' +
+          '<label for="bdConvite">Código do convite (quem te chamou passa para você)</label><input id="bdConvite" autocomplete="off" autocapitalize="off" autocorrect="off">' +
+          '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bPri" data-bd="cadastrar">Criar conta</button></div>' +
+          '<div class="bdLinks"><button type="button" data-bd="login">Já tenho conta: <b>Entrar</b></button></div>';
+    } else if (qual === 'confirmar') {
+      h = '<h2>Falta confirmar o e-mail</h2><p>Mandamos um link para <b>' + esc(aviso) + '</b>.</p>' +
+          '<ol><li>Abra esse e-mail (olhe também no Spam / Lixo eletrônico).</li><li>Toque no link <b>Confirm your mail</b>.</li>' +
+          '<li>Volte aqui e entre com o seu e-mail e senha.</li></ol>' +
+          '<div class="botoes"><button type="button" class="bPri" data-bd="login">Entrar</button></div>';
+      aviso = '';
+    } else if (qual === 'esqueci') {
+      h = '<h2>Esqueci a senha</h2><p>Digite o seu e-mail. Mandamos um link para você criar uma senha nova.</p>' +
+          '<label for="bdEmail">E-mail</label><input id="bdEmail" type="email" autocomplete="username" autocapitalize="off" value="' + esc(ler('bd_email', '')) + '">' +
+          '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bPri" data-bd="mandarLink">Mandar o link</button></div>' +
+          '<div class="bdLinks"><button type="button" data-bd="login">Voltar para <b>Entrar</b></button></div>';
+    } else if (qual === 'novaSenha') {
+      h = '<h2>Criar uma senha nova</h2><p>' + (s && s.email ? 'Conta: <b>' + esc(s.email) + '</b>. ' : '') + 'Pelo menos 6 letras ou números.</p>' +
+          '<label for="bdSenha">Senha nova</label><input id="bdSenha" type="password" autocomplete="new-password">' +
+          '<label for="bdSenha2">Repita a senha nova</label><input id="bdSenha2" type="password" autocomplete="new-password">' +
+          '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bSec" data-bd="fechar">Agora não</button>' +
+          '<button type="button" class="bPri" data-bd="salvarSenha">Salvar a senha</button></div>';
+    } else if (qual === 'bemvindo') {
+      h = '<h2>Conta criada! 🎉</h2><p>O app começa vazio, já com categorias prontas (Moradia, Alimentação, Transporte…). Dá para mudar tudo em <b>Cadastros</b>.</p>' +
+          '<ol><li><b>Lançar um gasto ou um recebimento:</b> toque em ☰ (canto de cima) → <b>Novo lançamento</b>.</li>' +
+          '<li><b>Ver como está o mês:</b> ☰ → <b>Resumo</b>.</li>' +
+          '<li><b>Seus gastos de todo mês</b> (aluguel, internet…): ⚙ → <b>Meus fixos</b>.</li></ol>' +
+          '<div class="botoes"><button type="button" class="bPri" data-bd="fechar">Começar</button></div>';
     } else if (qual === 'conta') {
-      h = '<h2>Versão de teste (banco de dados)</h2><p>Conectado como <b>' + esc(s && s.email) + '</b>.</p><p>Banco: ' + esc(c.url || '') + '</p>' +
-          '<p>Esta versão não mexe na planilha. O app de sempre continua funcionando normalmente.</p>' +
+      h = '<h2>Minha conta</h2><p>Conectado como <b>' + esc(s && s.email) + '</b>.</p>' + (BD.padrao() ? '' : '<p>Banco: ' + esc(c.url || '') + '</p>') +
           '<div class="botoes" style="flex-direction:column">' +
-          '<button type="button" class="bPri" data-bd="importar">Trazer os dados da planilha</button>' +
           '<button type="button" class="bSec" data-bd="fixos">Meus fixos (gastos e entradas de todo mês)</button>' +
+          '<button type="button" class="bSec" data-bd="novaSenha">Trocar minha senha</button>' +
+          '<button type="button" class="bSec" data-bd="importar">Trazer os dados da planilha</button>' +
           '<button type="button" class="bSec" data-bd="config">Trocar o banco</button>' +
           '<button type="button" class="bSec" data-bd="sair">Sair desta conta</button>' +
           '<button type="button" class="bSec" data-bd="fechar">Fechar</button></div><div id="bdMsg"></div>';
@@ -1854,7 +1958,10 @@
       return gravarFixos(l, null, '"' + nome + '" excluído.');
     }
     if (a === 'fechar') return fechar();
-    if (a === 'config' || a === 'conta' || a === 'importar' || a === 'fixos') return abrir(a);
+    if (a === 'config' || a === 'conta' || a === 'importar' || a === 'fixos' || a === 'login' || a === 'cadastro' || a === 'esqueci' || a === 'novaSenha') {
+      var em = $('bdEmail'); if (em && em.value.trim()) gravar('bd_email', em.value.trim());
+      return abrir(a);
+    }
     if (a === 'sair') { BD.sair(); try { localStorage.removeItem('bd_cache_v1'); } catch (er) {} return abrir('login'); }
     if (a === 'salvarCfg') {
       var url = $('bdUrl').value.trim(), ch = $('bdChave').value.trim();
@@ -1865,8 +1972,40 @@
     }
     if (a === 'entrar') {
       var solta = ocupado(b, 'Entrando…');
+      gravar('bd_email', $('bdEmail').value.trim());
       return BD.entrar($('bdEmail').value, $('bdSenha').value).then(function () { msg('Pronto! Abrindo…', 'ok'); recarregar(); })
         .catch(function (er) { solta(); msg(er instanceof TypeError ? 'Não consegui falar com o banco. Confira o endereço e a internet.' : er.message, 'erro'); });
+    }
+    if (a === 'cadastrar') {
+      var cEm = $('bdEmail').value.trim(), cS1 = $('bdSenha').value, cS2 = $('bdSenha2').value;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cEm)) return msg('Confira o e-mail: parece que falta alguma coisa.', 'erro');
+      if (cS1.length < 6) return msg('A senha precisa ter pelo menos 6 letras ou números.', 'erro');
+      if (cS1 !== cS2) return msg('As duas senhas não são iguais. Digite de novo.', 'erro');
+      gravar('bd_email', cEm);
+      var soltaC = ocupado(b, 'Criando…');
+      return BD.cadastrar(cEm, cS1, $('bdConvite').value).then(function (r) {
+        if (!r.entrou) { soltaC(); return abrir('confirmar', cEm); }
+        msg('Conta criada! Abrindo…', 'ok'); gravar('bd_bemvindo', 1); recarregar();
+      }).catch(function (er) { soltaC(); msg(er instanceof TypeError ? 'Não consegui falar com o banco. Confira a internet.' : er.message, 'erro'); });
+    }
+    if (a === 'mandarLink') {
+      var rEm = $('bdEmail').value.trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rEm)) return msg('Confira o e-mail: parece que falta alguma coisa.', 'erro');
+      gravar('bd_email', rEm);
+      var soltaR = ocupado(b, 'Mandando…');
+      return BD.recuperar(rEm).then(function () {
+        soltaR(); msg('Pronto! Se este e-mail tiver conta, chega um link em alguns minutos (olhe também no Spam). Toque nele para criar a senha nova.', 'ok');
+      }).catch(function (er) { soltaR(); msg(er instanceof TypeError ? 'Não consegui falar com o banco. Confira a internet.' : er.message, 'erro'); });
+    }
+    if (a === 'salvarSenha') {
+      var nS1 = $('bdSenha').value, nS2 = $('bdSenha2').value;
+      if (nS1.length < 6) return msg('A senha precisa ter pelo menos 6 letras ou números.', 'erro');
+      if (nS1 !== nS2) return msg('As duas senhas não são iguais. Digite de novo.', 'erro');
+      var soltaS = ocupado(b, 'Salvando…');
+      return BD.trocarSenha(nS1).then(function () {
+        soltaS(); msg('Senha nova salva. Use ela da próxima vez que entrar.', 'ok');
+        $('bdCaixa').querySelector('.botoes').innerHTML = '<button type="button" class="bPri" data-bd="fechar">OK</button>';
+      }).catch(function (er) { soltaS(); if (er.login) return abrir('login', er.message); msg(er instanceof TypeError ? 'Não consegui falar com o banco. Confira a internet.' : er.message, 'erro'); });
     }
     if (a === 'importarOk') {
       var o = { url: $('bdExec').value.trim(), chave: $('bdK').value.trim(), fixos: $('bdFixosTxt').value, regras: $('bdRegrasTxt').value };
@@ -1911,8 +2050,17 @@
     if (bf) { var mf = document.createElement('button'); mf.type = 'button'; mf.className = 'btn'; mf.id = 'btnMeusFixos'; mf.textContent = 'Meus fixos'; mf.onclick = function () { abrir('fixos'); }; bf.parentNode.insertBefore(mf, bf.nextSibling); }
     $('bdFundo').addEventListener('click', clique);
     $('bdFundo').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { var p = $('bdCaixa').querySelector('.bPri'); if (p) p.click(); } });
-    if (!BD.conf()) abrir('config', '');
+    if (BD.conf() && BD.temLink()) {               // voltou do link do e-mail (confirmar o cadastro ou trocar a senha)
+      BD.lerLink().then(function (r) {
+        if (!r) return;
+        if (r.erro) return abrir(BD.sessao() ? 'conta' : 'login', r.erro);
+        if (r.tipo === 'recovery') return abrir('novaSenha', '');
+        gravar('bd_bemvindo', 1); recarregar();
+      }).catch(function (e) { abrir('login', 'O link não funcionou: ' + e.message); });
+    }
+    else if (!BD.conf()) abrir('config', '');
     else if (!BD.sessao()) abrir('login', '');
+    else if (ler('bd_bemvindo', 0)) { try { localStorage.removeItem('bd_bemvindo'); } catch (e) {} abrir('bemvindo', ''); }
     else if (pendenteAbrir) abrir(pendenteAbrir[0], pendenteAbrir[1]);
     mostrarFila();
     setTimeout(enviarFila, 1500);

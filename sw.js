@@ -1,7 +1,7 @@
 // Guarda a "casca" do app de TESTE para abrir sem internet.
 // Usa só caches com o nome "bd-teste-…", para não mexer nos do app de sempre (mesmo endereço do GitHub).
-// Ao publicar uma versão nova, troque o número abaixo (v1 -> v2).
-const CACHE = 'bd-teste-v1';
+// Ao publicar uma versão nova, troque o número abaixo (v2 -> v3).
+const CACHE = 'bd-teste-v2';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
