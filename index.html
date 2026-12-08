@@ -2209,10 +2209,17 @@
   .rot { font-size:11px; font-weight:bold; color:var(--mudo); letter-spacing:.04em; text-transform:uppercase; }
   .carregando { color:var(--mudo); padding:30px 0; text-align:center; }
 
-  .periodos { display:flex; gap:6px; overflow-x:auto; padding-bottom:6px; margin-bottom:12px; scrollbar-width:thin; }
-  .periodos button { flex:0 0 auto; border:1px solid var(--linha); background:var(--cartao); color:var(--texto2);
-                     border-radius:16px; padding:6px 12px; font-size:12px; cursor:pointer; }
-  .periodos button.on { background:var(--destaque); color:#fff; border-color:transparent; font-weight:bold; }
+  .periodos { display:flex; gap:8px; margin-bottom:12px; max-width:420px; }
+  .periodos .perAno, .periodos .perMes { box-sizing:border-box; height:42px; border:1px solid var(--linha); background:var(--cartao); color:var(--texto2);
+                     border-radius:12px; font-size:15px; font-family:inherit; }
+  .periodos .perAno { flex:0 0 auto; margin:0; padding:0 16px; cursor:pointer; }
+  .periodos .perMes { flex:1; min-width:0; margin:0; position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 14px 0 16px; }
+  .periodos .perMes span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .periodos .perMes svg { flex:0 0 auto; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  /* a lista que abre é a do próprio sistema (no iPhone, o menu do iOS); o select fica invisível por cima do botão */
+  .periodos .perMes select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; font-size:16px; border:0; margin:0; -webkit-appearance:none; appearance:none; }
+  .periodos .on { background:var(--destaque) !important; color:#fff !important; border-color:transparent !important; font-weight:bold; }
+  .periodos .perMes:focus-within { outline:2px solid #c58ee0; outline-offset:2px; }
 
   .kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:12px; }
   @media (max-width:760px) { .kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }
@@ -3037,9 +3044,25 @@ var IMP = (function () {
   }
   function mesRef() { return periodo < 0 ? P.mesAtual : periodo; }
   function desenharPeriodos() {
-    var h = '<button type="button" data-p="-1">Ano todo</button>';
-    MESES.forEach(function (m, i) { h += '<button type="button" data-p="' + i + '">' + m + '</button>'; });
-    $('periodos').innerHTML = h;
+    var h = '<button type="button" class="perAno" id="perAno">Ano todo</button>' +
+            '<label class="perMes" id="perMes"><span id="perMesTxt">Escolher mês</span>' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+            '<select id="perSel" aria-label="Escolher o mês"><option value="" disabled>Escolher mês</option>';
+    MESES_NOME.forEach(function (m, i) { h += '<option value="' + i + '">' + m + '</option>'; });
+    $('periodos').innerHTML = h + '</select></label>';
+    marcarPeriodo();
+  }
+  function marcarPeriodo() {
+    if (!$('perSel')) return;
+    $('perAno').classList.toggle('on', periodo < 0);
+    $('perMes').classList.toggle('on', periodo >= 0);
+    $('perMesTxt').textContent = periodo < 0 ? 'Escolher mês' : MESES_NOME[periodo];
+    $('perSel').value = periodo < 0 ? '' : String(periodo);
+  }
+  function mudarPeriodo(p) {
+    if (p === periodo) return marcarPeriodo();
+    periodo = p; desenharPainel();
+    if (document.body.getAttribute('data-aba') === 'lista') carregarLista(); else LISTA = null;
   }
 
   // ---------------- peças dos gráficos (SVG) ----------------
@@ -3275,7 +3298,7 @@ var IMP = (function () {
     var a = agregado(), M = P.meses;
     atualizarSubtitulo();
     $('atualizado').textContent = 'Atualizado ' + P.atualizado + '.';
-    document.querySelectorAll('#periodos button').forEach(function (b) { b.classList.toggle('on', +b.dataset.p === periodo); });
+    marcarPeriodo();
     var kpis = [
       { r:'Entradas', v:a.e, sr:'A receber', sv:a.ar, cor:SERIES[0], k:'e', subirBom:true },
       { r:'Saídas', v:a.s, sr:'A pagar', sv:a.ap, cor:SERIES[1], k:'s', subirBom:false },
@@ -4706,9 +4729,10 @@ var IMP = (function () {
     $('fundoMenu').addEventListener('click', function () { document.body.classList.remove('menu-aberto'); });
     addEventListener('keydown', function (e) { if (e.key === 'Escape') document.body.classList.remove('menu-aberto'); });
     $('periodos').addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b) return;
-      periodo = +b.dataset.p; desenharPainel();
-      if (document.body.getAttribute('data-aba') === 'lista') carregarLista(); else LISTA = null;
+      if (e.target.closest('#perAno')) mudarPeriodo(-1);
+    });
+    $('periodos').addEventListener('change', function (e) {
+      if (e.target.id === 'perSel' && e.target.value !== '') mudarPeriodo(+e.target.value);
     });
     $('lista').addEventListener('click', acaoItem);
     $('gPend').addEventListener('click', acaoItem);
