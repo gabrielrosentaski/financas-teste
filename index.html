@@ -41,6 +41,43 @@
   #fila { margin:0 18px 12px; background:#2a2414; color:#f3d79b; border:1px solid #4a3d1c; border-radius:10px; padding:9px 12px; font-size:13px; display:none; }
   #fila button { background:none; border:0; color:var(--destaque); font-weight:bold; margin-left:8px; cursor:pointer; font-size:13px; }
   #btnMeusFixos { margin-left:6px; }
+  /* ===== Agenda ===== */
+  body[data-aba="agenda"] .principal { display:block; }
+  body[data-aba="agenda"] #vPainel, body[data-aba="agenda"] .periodos { display:none; }
+  body:not([data-aba="agenda"]) #vAgenda { display:none; }
+  #vAgenda { max-width:960px; }
+  #vAgenda h3 { margin:0 0 10px; font-size:14px; }
+  #vAgenda label { display:block; font-size:12px; color:var(--texto2); margin:10px 0 4px; }
+  #vAgenda textarea { width:100%; box-sizing:border-box; padding:10px; font:16px/1.35 Arial, sans-serif; color:var(--texto); background:var(--pagina); border:1px solid var(--linha); border-radius:10px; resize:vertical; }
+  #vAgenda input[type=time] { min-height:42px; color-scheme:dark; }
+  .ag-push { margin-bottom:12px; font-size:14px; }
+  .ag-push p { margin:6px 0 0; line-height:1.45; }
+  .ag-push-ok { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+  .ag-grade { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:12px; align-items:start; }
+  @media (max-width:760px) { .ag-grade { grid-template-columns:minmax(0,1fr); } .ag-lista { order:-1; } }
+  .ag-novo { margin-left:auto; font-size:13px !important; padding:6px 13px !important; }
+  .ag-tipo { margin-bottom:2px; } .ag-tipo button { font-size:13px; padding:7px 13px; }
+  .ag-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; } .ag-2 > div { min-width:0; }
+  .ag-hora { display:flex; gap:4px; align-items:center; } .ag-hora input { flex:1; min-width:0; } .ag-hora .link { padding:6px 8px; font-size:15px; }
+  .ag-botoes { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; flex-wrap:wrap; }
+  .ag-botoes .btn { padding:9px 16px; font-size:14px; border-radius:10px; }
+  .ag-push .ag-botoes { margin-top:10px; } .ag-push-ok .ag-botoes { margin-top:0; } .ag-push-ok .btn { padding:7px 12px; font-size:13px; }
+  .ag-form.editando { border-color:var(--destaque); }
+  .ag-lista .filtros { margin-bottom:4px; }
+  .ag-dia { font-size:12px; font-weight:bold; color:var(--texto2); text-transform:none; margin:14px 0 2px; padding-bottom:5px; border-bottom:1px solid var(--linha); }
+  .ag-dia.hoje { color:#d9b3ef; } .ag-dia.atr { color:var(--neg); }
+  .ag-item { display:grid; grid-template-columns:62px minmax(0,1fr); gap:2px 10px; padding:9px 0; border-bottom:1px solid var(--linha); font-size:14px; align-items:start; }
+  .ag-h { color:var(--texto2); font-size:13px; font-weight:bold; padding-top:1px; white-space:nowrap; }
+  .ag-item.comp .ag-h { color:#9fc6f5; }
+  .ag-t { min-width:0; overflow-wrap:anywhere; }
+  .ag-m { color:var(--mudo); font-size:12px; margin-top:3px; }
+  .ag-atr { color:#e7a3a3; }
+  .ag-a { grid-column:2; display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .ag-a .btn { padding:5px 11px; font-size:12px; }
+  .ag-a .btn.ag-ok { background:#123526; color:#9be3c2; border-color:#1f5a40; }
+  .ag-a .btn.perigo { background:#3a1717; color:#f5b0b0; border-color:#5a2323; }
+  .ag-item.feito .ag-t b { text-decoration:line-through; color:var(--mudo); }
+  .ag-vazio { color:var(--mudo); text-align:center; padding:28px 8px; font-size:13px; line-height:1.6; }
 </style>
 <script>
 /* ============================================================
@@ -1652,6 +1689,7 @@
   G.BD = {
     conf: conf, configurar: function (url, chave) { gravarLS(K_CFG, { url: String(url).trim().replace(/\/+$/, ''), chave: String(chave).trim() }); limparCache(); },
     sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache,
+    rest: rest, sel: sel, token: token,                 // usados pela Agenda
     fixosListar: fixosListar, fixosGravar: fixosGravar, importarPlanilha: importarPlanilha,
     lerTextoFixos: lerTextoFixos, lerTextoRegras: lerTextoRegras,
     funcoes: {
@@ -1665,6 +1703,444 @@
     },
     _int: { painel: painel, parcela: parcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
   };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+/* ============================================================
+ *  CONTROLE FINANCEIRO — AGENDA (tarefas e compromissos) com aviso no celular
+ *  Tela "Agenda" do app de teste. Grava na tabela agenda do Supabase; os avisos
+ *  saem do servidor (função agenda-avisos + relógio do banco), mesmo com o app fechado.
+ * ============================================================ */
+(function (G) {
+  'use strict';
+  var FUNCAO = 'agenda-avisos';
+  var K_CHAVE = 'bd_push_chave_v1';
+  var FUSO = 'America/Sao_Paulo';
+  try { FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone || FUSO; } catch (e) {}
+
+  // tocou na notificação: abre direto na Agenda
+  try {
+    if (/[?&]agenda=1/.test(location.search)) { localStorage.setItem('bd_aba', 'agenda'); history.replaceState(null, '', location.pathname); }
+  } catch (e) {}
+
+  var A = { itens: null, vista: 'prox', edit: null, tipo: 'Tarefa', estado: null, carregando: false, montado: false };
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  function isoDe(d) { return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function hoje() { return isoDe(new Date()); }
+  function dataDe(iso) { var p = iso.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function somaDias(iso, n) { var d = dataDe(iso); d.setDate(d.getDate() + n); return isoDe(d); }
+  function hhmm(h) { return h ? String(h).slice(0, 5) : ''; }
+  function nomeDia(iso) {
+    var t = hoje(), d = dataDe(iso);
+    var txt = d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+    if (d.getFullYear() !== new Date().getFullYear()) txt += ' de ' + d.getFullYear();
+    if (iso === t) return 'Hoje · ' + txt;
+    if (iso === somaDias(t, 1)) return 'Amanhã · ' + txt;
+    if (iso === somaDias(t, -1)) return 'Ontem · ' + txt;
+    return txt.charAt(0).toUpperCase() + txt.slice(1);
+  }
+  function quandoAviso(ts) {
+    if (!ts) return '';
+    var d = new Date(ts), iso = isoDe(d), t = hoje();
+    var dia = iso === t ? 'hoje' : iso === somaDias(t, 1) ? 'amanhã' : d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+    return dia + ' às ' + z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+
+  // ---------- opções de aviso e repetição ----------
+  var AVISOS_HORA = [[null, 'Não avisar'], [0, 'Na hora'], [5, '5 min antes'], [10, '10 min antes'], [15, '15 min antes'], [30, '30 min antes'],
+                     [60, '1 hora antes'], [120, '2 horas antes'], [1440, '1 dia antes']];
+  var AVISOS_DIA = [[null, 'Não avisar'], [-420, 'No dia, às 7h'], [-480, 'No dia, às 8h'], [-540, 'No dia, às 9h'], [-720, 'No dia, ao meio-dia'],
+                    [240, 'Na véspera, às 20h']];
+  var REPETE = [['', 'Não repete'], ['dia', 'Todo dia'], ['semana', 'Toda semana'], ['mes', 'Todo mês'], ['ano', 'Todo ano']];
+  function rotulo(lista, v) { for (var i = 0; i < lista.length; i++) if (lista[i][0] === v) return lista[i][1]; return ''; }
+  function rotuloAviso(it) {
+    if (it.aviso === null || it.aviso === undefined) return '';
+    var r = rotulo(it.hora ? AVISOS_HORA : AVISOS_DIA, it.aviso);
+    if (r) return r;
+    var m = it.aviso; return m >= 0 ? m + ' min antes' : 'aviso';
+  }
+
+  // próxima vez (a partir de hoje) de um item que repete; mesma conta do banco (sempre a partir do 1º dia)
+  function proximaVez(it, desde) {
+    if (!it.repete) return it.dia;
+    var base = dataDe(it.dia), k = 0, d;
+    if (it.dia >= desde) return it.dia;
+    if (it.repete === 'dia' || it.repete === 'semana') {
+      var passo = it.repete === 'dia' ? 1 : 7, dif = Math.round((dataDe(desde) - base) / 864e5);
+      k = Math.ceil(dif / passo);
+      d = new Date(base); d.setDate(d.getDate() + k * passo); return isoDe(d);
+    }
+    for (k = 1; k < 2000; k++) {
+      var m = it.repete === 'mes' ? k : 12 * k, alvo = new Date(base.getFullYear(), base.getMonth() + m, 1);
+      var ult = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate();
+      d = new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(base.getDate(), ult));
+      if (isoDe(d) >= desde) return isoDe(d);
+    }
+    return it.dia;
+  }
+
+  // ---------- banco ----------
+  function erroTxt(e) { return e instanceof TypeError ? 'Sem conexão com o banco. Confira a internet.' : (e && e.message) || String(e); }
+  function semTabela(e) { return /ainda não tem as tabelas/.test(erroTxt(e)); }
+  async function carregar() {
+    var l = await BD.sel('agenda', 'select=*&order=dia.asc,hora.asc.nullsfirst,id.asc');
+    A.itens = l;
+    return l;
+  }
+  async function estado() {
+    try { var r = await BD.rest('POST', 'rpc/agenda_estado', {}); A.estado = r.j; } catch (e) { A.estado = null; }
+    return A.estado;
+  }
+  async function funcao(acao) {
+    var c = BD.conf(), at = await BD.token(), r, j = null;
+    try {
+      r = await fetch(c.url.replace(/\/+$/, '') + '/functions/v1/' + FUNCAO, {
+        method: 'POST', headers: { apikey: c.chave, Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: acao }) });
+    } catch (e) {
+      throw new Error('Não consegui falar com a função "' + FUNCAO + '". Confira se ela foi criada no Supabase com esse nome exato (Parte 2 do passo a passo) e a internet.');
+    }
+    try { j = await r.json(); } catch (e) {}
+    if (r.status === 404) throw new Error('A função "' + FUNCAO + '" ainda não existe no Supabase (Parte 2 do passo a passo).');
+    if (!r.ok) throw new Error((j && (j.msg || j.message)) || ('A função "' + FUNCAO + '" respondeu com erro ' + r.status + '.'));
+    return j || {};
+  }
+
+  // ---------- avisos neste aparelho (Web Push) ----------
+  function ehIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function instalado() { return (G.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function suporta() { return 'serviceWorker' in navigator && 'PushManager' in G && 'Notification' in G; }
+  function deB64u(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u;
+  }
+  function nomeAparelho() {
+    var u = navigator.userAgent;
+    var a = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' :
+            /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Computador';
+    var b = /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) && !/Chromium/.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : '';
+    return a + (b && !(a === 'iPhone' || a === 'iPad') ? ' · ' + b : '');
+  }
+  async function inscricaoAtual() {
+    if (!suporta()) return null;
+    var reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return null;
+    return reg.pushManager.getSubscription();
+  }
+  async function salvarInscricao(sub) {
+    var j = sub.toJSON();
+    await BD.rest('POST', 'avisos_aparelhos?on_conflict=user_id,endpoint',
+      { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, aparelho: nomeAparelho() },
+      { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  }
+  async function ligarAvisos() {
+    if (!suporta()) throw new Error(ehIOS() ? 'Abra o app pelo ícone na Tela de Início para ligar os avisos.' : 'Este navegador não recebe avisos.');
+    var perm = Notification.permission;
+    if (perm !== 'granted') perm = await Notification.requestPermission();      // primeiro, ainda dentro do toque (o iPhone exige)
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'BLOQUEADO' : 'Você não permitiu os avisos. Toque de novo e escolha "Permitir".');
+    var j = await funcao('preparar');
+    if (!j.chave) throw new Error('A função não devolveu a chave dos avisos. Tente de novo.');
+    var reg = await navigator.serviceWorker.ready;
+    var sub = await reg.pushManager.getSubscription();
+    if (sub && localStorage.getItem(K_CHAVE) !== j.chave) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deB64u(j.chave) });
+    localStorage.setItem(K_CHAVE, j.chave);
+    await salvarInscricao(sub);
+  }
+  async function desligarAvisos() {
+    var sub = await inscricaoAtual();
+    if (sub) {
+      var ep = sub.endpoint;
+      try { await sub.unsubscribe(); } catch (e) {}
+      await BD.rest('DELETE', 'avisos_aparelhos?endpoint=eq.' + encodeURIComponent(ep), undefined, { Prefer: 'return=minimal' });
+    }
+    localStorage.removeItem(K_CHAVE);
+  }
+  // ao sair da conta, este aparelho para de receber os avisos dessa conta
+  if (G.BD && BD.sair) {
+    var sairOrig = BD.sair;
+    BD.sair = function () {
+      try {
+        var s = BD.sessao(), c = BD.conf();
+        inscricaoAtual().then(function (sub) {
+          if (!sub) return;
+          if (s && c) fetch(c.url + '/rest/v1/avisos_aparelhos?endpoint=eq.' + encodeURIComponent(sub.endpoint),
+                            { method: 'DELETE', keepalive: true, headers: { apikey: c.chave, Authorization: 'Bearer ' + s.at } }).catch(function () {});
+          sub.unsubscribe().catch(function () {});
+        }).catch(function () {});
+        localStorage.removeItem(K_CHAVE);
+      } catch (e) {}
+      return sairOrig.apply(this, arguments);
+    };
+  }
+
+  // ---------- tela ----------
+  function montar() {
+    if (A.montado) return;
+    A.montado = true;
+    $('vAgenda').innerHTML =
+      '<div class="card ag-push" id="agPush"><div class="mini">Conferindo os avisos…</div></div>' +
+      '<div class="ag-grade">' +
+        '<div class="card ag-form" id="agFormCard">' +
+          '<h3 id="agFormTit">Nova tarefa ou compromisso</h3>' +
+          '<div class="filtros ag-tipo" id="agTipo"><button type="button" data-t="Tarefa" class="on">✅ Tarefa</button><button type="button" data-t="Compromisso">📅 Compromisso</button></div>' +
+          '<label for="agTitulo">O quê?</label><input id="agTitulo" maxlength="200" autocomplete="off" placeholder="ex.: Pagar o IPVA, Dentista">' +
+          '<div class="ag-2"><div><label for="agDia">Dia</label><input type="date" id="agDia"></div>' +
+          '<div><label for="agHora">Hora <span class="mini">(vazio = o dia todo)</span></label><div class="ag-hora"><input type="time" id="agHora"><button type="button" class="link" id="agSemHora" title="Tirar a hora">✕</button></div></div></div>' +
+          '<div class="ag-2"><div><label for="agAviso">Avisar no celular</label><select id="agAviso"></select></div>' +
+          '<div><label for="agRepete">Repetir</label><select id="agRepete">' + REPETE.map(function (r) { return '<option value="' + r[0] + '">' + r[1] + '</option>'; }).join('') + '</select></div></div>' +
+          '<label for="agNotas">Observação <span class="mini">(opcional)</span></label><textarea id="agNotas" maxlength="2000" rows="2" placeholder="ex.: levar os exames"></textarea>' +
+          '<div class="ag-botoes"><button type="button" class="btn" id="agCancelar" style="display:none">Cancelar</button><button type="button" class="btn forte" id="agSalvar">Salvar</button></div>' +
+          '<div class="msg" id="agMsg"></div>' +
+        '</div>' +
+        '<div class="card ag-lista">' +
+          '<div class="filtros" id="agVista"><button type="button" data-v="prox" class="on">Próximos</button><button type="button" data-v="feitos">Feitos e passados</button><button type="button" class="btn forte ag-novo" id="agNovo">＋ Nova</button></div>' +
+          '<div id="agLista"><div class="carregando"><span class="gira"></span> Carregando a agenda…</div></div>' +
+        '</div>' +
+      '</div>';
+    $('agDia').value = hoje();
+    opcoesAviso(-480);
+    $('agHora').addEventListener('change', function () { opcoesAviso(); });
+    $('agSemHora').onclick = function () { $('agHora').value = ''; opcoesAviso(); };
+    $('agTipo').onclick = function (e) { var b = e.target.closest('button'); if (b) setTipo(b.dataset.t); };
+    $('agVista').onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      A.vista = b.dataset.v;
+      $('agVista').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      desenharLista();
+    };
+    $('agSalvar').onclick = salvar;
+    $('agNovo').onclick = function () { if (A.edit) limparForm(); $('agFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(function () { $('agTitulo').focus(); }, 350); };
+    $('agCancelar').onclick = limparForm;
+    $('agTitulo').addEventListener('keydown', function (e) { if (e.key === 'Enter') salvar(); });
+    $('agLista').onclick = acaoLista;
+    $('agPush').onclick = acaoPush;
+  }
+  function setTipo(t) {
+    A.tipo = t;
+    $('agTipo').querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x.dataset.t === t); });
+  }
+  function opcoesAviso(sel) {
+    var temHora = !!$('agHora').value, el = $('agAviso'), lista = temHora ? AVISOS_HORA : AVISOS_DIA, atual = el.value;
+    if (sel === undefined) sel = el.dataset.hora === String(temHora) && atual !== '' ? (atual === 'null' ? null : +atual) : (temHora ? 15 : -480);
+    el.dataset.hora = String(temHora);
+    var achou = lista.some(function (o) { return o[0] === sel; });
+    el.innerHTML = lista.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === sel ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+      (!achou && sel !== null ? '<option value="' + sel + '" selected>' + sel + ' min antes</option>' : '');
+  }
+  function msg(t, tipo) { var m = $('agMsg'); m.className = 'msg' + (tipo ? ' ' + tipo : ''); m.textContent = t || ''; }
+  function limparForm() {
+    A.edit = null;
+    $('agFormTit').textContent = 'Nova tarefa ou compromisso';
+    $('agTitulo').value = ''; $('agNotas').value = ''; $('agHora').value = ''; $('agRepete').value = '';
+    $('agDia').value = hoje(); opcoesAviso(-480);
+    $('agCancelar').style.display = 'none'; $('agSalvar').textContent = 'Salvar';
+    $('agFormCard').classList.remove('editando');
+  }
+  function editar(it) {
+    A.edit = it.id;
+    $('agFormTit').textContent = 'Editando "' + it.titulo + '"';
+    setTipo(it.tipo);
+    $('agTitulo').value = it.titulo; $('agNotas').value = it.notas || '';
+    $('agDia').value = it.dia; $('agHora').value = hhmm(it.hora); $('agRepete').value = it.repete || '';
+    opcoesAviso(it.aviso === undefined ? null : it.aviso);
+    $('agCancelar').style.display = ''; $('agSalvar').textContent = 'Salvar alteração';
+    $('agFormCard').classList.add('editando');
+    msg('');
+    $('agFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(function () { $('agTitulo').focus(); }, 300);
+  }
+
+  async function salvar() {
+    var b = $('agSalvar'); if (b.disabled) return;
+    var av = $('agAviso').value;
+    var x = { tipo: A.tipo, titulo: $('agTitulo').value.trim(), notas: $('agNotas').value.trim(), dia: $('agDia').value,
+              hora: $('agHora').value || null, fuso: FUSO, aviso: av === 'null' || av === '' ? null : +av, repete: $('agRepete').value };
+    if (!x.titulo) { msg('Escreva o que é (ex.: Dentista).', 'erro'); $('agTitulo').focus(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(x.dia)) { msg('Escolha o dia.', 'erro'); return; }
+    var txt = b.textContent; b.disabled = true; b.innerHTML = '<span class="gira"></span> Salvando…';
+    try {
+      var r = A.edit ? await BD.rest('PATCH', 'agenda?id=eq.' + A.edit, x, { Prefer: 'return=representation' })
+                     : await BD.rest('POST', 'agenda', x, { Prefer: 'return=representation' });
+      var it = (r.j || [])[0] || {};
+      var t = (A.edit ? '✓ Alterado' : '✓ Salvo') + ': ' + x.titulo + '.';
+      if (x.aviso !== null) {
+        if (it.aviso_em) t += ' Aviso ' + quandoAviso(it.aviso_em) + '.';
+        else t += ' ⚠ O horário do aviso já passou, então este não vai avisar.';
+        if (it.aviso_em && A.semAvisos) t += ' Ligue os avisos neste aparelho (no topo) para receber.';
+      }
+      b.disabled = false; b.textContent = txt;
+      limparForm(); setTipo(x.tipo);
+      msg(t, 'ok');
+      await carregar(); desenharLista();
+    } catch (e) {
+      b.disabled = false; b.textContent = txt;
+      msg('Não salvei: ' + (semTabela(e) ? 'o banco ainda não tem a agenda. Rode o arquivo agenda.sql no SQL Editor do Supabase.' : erroTxt(e)), 'erro');
+    }
+  }
+
+  function linha(it, quando) {
+    var avTxt = rotuloAviso(it), rep = rotulo(REPETE, it.repete || '');
+    var info = [];
+    if (it.repete) info.push('🔁 ' + rep);
+    if (avTxt && !it.feito) info.push(it.aviso_em ? '🔔 ' + avTxt : it.avisado_em ? '🔔 avisado' : '🔕 o horário do aviso já tinha passado');
+    if (it.notas) info.push(esc(it.notas.split('\n')[0]).slice(0, 90));
+    var hora = it.hora ? hhmm(it.hora) : 'dia todo';
+    var acoes = '';
+    if (it.tipo === 'Tarefa' && !it.repete) acoes += '<button type="button" class="btn ag-ok" data-ag="feito" data-id="' + it.id + '" title="' + (it.feito ? 'Desmarcar' : 'Marcar como feita') + '">' + (it.feito ? '↺ Desmarcar' : '✓ Feito') + '</button>';
+    acoes += '<button type="button" class="btn" data-ag="editar" data-id="' + it.id + '">Editar</button>' +
+             '<button type="button" class="btn" data-ag="excluir" data-id="' + it.id + '">Excluir</button>';
+    return '<div class="ag-item' + (it.feito ? ' feito' : '') + (it.tipo === 'Compromisso' ? ' comp' : '') + '">' +
+      '<div class="ag-h">' + hora + '</div>' +
+      '<div class="ag-t"><b>' + (it.tipo === 'Compromisso' ? '📅 ' : '') + esc(it.titulo) + '</b>' +
+        (info.length ? '<div class="ag-m">' + info.join(' · ') + '</div>' : '') +
+        (quando ? '<div class="ag-m ag-atr">' + quando + '</div>' : '') + '</div>' +
+      '<div class="ag-a">' + acoes + '</div></div>';
+  }
+  function desenharLista() {
+    var el = $('agLista'); if (!el) return;
+    if (!A.itens) return;
+    var t = hoje(), h = '', l = A.itens;
+    if (A.vista === 'prox') {
+      var atrasadas = l.filter(function (x) { return x.tipo === 'Tarefa' && !x.feito && !x.repete && x.dia < t; });
+      var prox = l.filter(function (x) { return !x.feito && (x.repete || x.dia >= t); })
+        .map(function (x) { return { it: x, d: proximaVez(x, t) }; })
+        .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : (a.it.hora || '') < (b.it.hora || '') ? -1 : (a.it.hora || '') > (b.it.hora || '') ? 1 : 0; });
+      if (atrasadas.length) {
+        h += '<div class="ag-dia atr">Atrasadas</div>' + atrasadas.map(function (x) { return linha(x, 'era para ' + nomeDia(x.dia).replace(/^(Hoje|Ontem|Amanhã) · /, '').toLowerCase()); }).join('');
+      }
+      var ultimo = '';
+      prox.forEach(function (p) {
+        if (p.d !== ultimo) { h += '<div class="ag-dia' + (p.d === t ? ' hoje' : '') + '">' + nomeDia(p.d) + '</div>'; ultimo = p.d; }
+        h += linha(p.it);
+      });
+      if (!h) h = '<div class="ag-vazio">Nada marcado por enquanto.<br>Use o quadro <b>Nova tarefa ou compromisso</b> para criar o primeiro.</div>';
+    } else {
+      var feitos = l.filter(function (x) { return x.feito || (!x.repete && x.dia < t && x.tipo === 'Compromisso'); })
+        .sort(function (a, b) { var ka = a.feito_em || a.dia, kb = b.feito_em || b.dia; return ka < kb ? 1 : ka > kb ? -1 : 0; }).slice(0, 150);
+      h = feitos.length ? feitos.map(function (x) { return linha(x, nomeDia(x.dia)); }).join('') : '<div class="ag-vazio">Nada feito ou passado ainda.</div>';
+    }
+    el.innerHTML = h;
+  }
+  async function acaoLista(e) {
+    var b = e.target.closest('[data-ag]'); if (!b) return;
+    var it = (A.itens || []).filter(function (x) { return x.id === b.dataset.id; })[0]; if (!it) return;
+    var a = b.dataset.ag;
+    if (a === 'editar') return editar(it);
+    if (a === 'excluir' && !b.dataset.conf) { b.dataset.conf = 1; b.textContent = 'Confirmar?'; b.classList.add('perigo'); return; }
+    b.disabled = true;
+    try {
+      if (a === 'excluir') {
+        await BD.rest('DELETE', 'agenda?id=eq.' + it.id, undefined, { Prefer: 'return=minimal' });
+        if (A.edit === it.id) limparForm();
+        msg('"' + it.titulo + '" excluído.', 'ok');
+      } else if (a === 'feito') {
+        await BD.rest('PATCH', 'agenda?id=eq.' + it.id, { feito: !it.feito }, { Prefer: 'return=minimal' });
+      }
+      await carregar(); desenharLista();
+    } catch (er) { b.disabled = false; msg('Não deu certo: ' + erroTxt(er), 'erro'); }
+  }
+
+  // ---------- quadro dos avisos ----------
+  function linhaEstado(s) {
+    if (!s) return '';
+    if (!s.relogio) return '<div class="cx-aviso">⚠ O relógio do banco não está ligado. Rode o arquivo <b>agenda.sql</b> de novo no SQL Editor do Supabase.</div>';
+    if (s.ultimo_status === 401) return '<div class="cx-aviso">⚠ A função recusou o relógio do banco (erro 401). No Supabase, abra <b>Edge Functions → agenda-avisos → Details</b> e desligue <b>Verify JWT</b> (Parte 2, passo 5).</div>';
+    if (s.ultimo_status === 404) return '<div class="cx-aviso">⚠ O relógio não achou a função (erro 404). Confira se ela se chama exatamente <b>agenda-avisos</b>.</div>';
+    if (s.ultimo_status && (s.ultimo_status < 200 || s.ultimo_status >= 300)) return '<div class="cx-aviso">⚠ Na última vez, a função respondeu com erro ' + s.ultimo_status + (s.ultimo_texto ? ': ' + esc(s.ultimo_texto) : '') + '</div>';
+    var idade = s.ultima_chamada ? Date.now() - new Date(s.ultima_chamada) : 0;
+    if (s.ultimo_status === null && idade > 5 * 60000 && idade < 4 * 3600000) return '<div class="cx-aviso">⚠ O relógio chamou a função mas não teve resposta. Confira se a função <b>agenda-avisos</b> foi publicada.</div>';
+    return '';
+  }
+  async function desenharPush(aviso) {
+    var el = $('agPush'); if (!el) return;
+    var h = '', s = A.estado, sub = null;
+    try { sub = await inscricaoAtual(); } catch (e) {}
+    var ligado = !!sub && suporta() && Notification.permission === 'granted';
+    A.semAvisos = !ligado;
+    if (!suporta()) {
+      h = ehIOS() && !instalado()
+        ? '<b>🔔 Para receber os avisos no iPhone</b><p class="mini">Abra este app pelo ícone na <b>Tela de Início</b> (no Safari: botão Compartilhar → Adicionar à Tela de Início). Precisa do iOS 16.4 ou mais novo. Depois, volte nesta tela e toque em <b>Ligar os avisos</b>.</p>'
+        : '<b>🔔 Avisos</b><p class="mini">Este navegador não recebe avisos. No iPhone, use o app instalado na Tela de Início (iOS 16.4 ou mais novo).</p>';
+    } else if (Notification.permission === 'denied') {
+      h = '<b>🔕 Os avisos estão bloqueados neste aparelho</b><p class="mini">' + (ehIOS()
+        ? 'No iPhone: <b>Ajustes → Notificações → Finanças teste</b> → ligue <b>Permitir Notificações</b>. Depois volte aqui e toque em Ligar os avisos.'
+        : 'Libere as notificações deste site nas configurações do navegador (no cadeado ao lado do endereço) e toque em Ligar os avisos.') + '</p>' +
+        '<div class="ag-botoes"><button type="button" class="btn forte" data-p="ligar">Ligar os avisos</button></div>';
+    } else if (!ligado) {
+      h = '<b>🔔 Receber os avisos neste aparelho</b><p class="mini">Os avisos chegam mesmo com o app fechado. Toque no botão e escolha <b>Permitir</b>.' +
+          (s && s.aparelhos ? ' Já tem ' + s.aparelhos + ' aparelho(s) recebendo nesta conta.' : '') + '</p>' +
+          '<div class="ag-botoes"><button type="button" class="btn forte" data-p="ligar">🔔 Ligar os avisos</button></div>';
+    } else {
+      h = '<div class="ag-push-ok"><b>🔔 Avisos ligados neste aparelho</b>' +
+          '<span class="ag-botoes"><button type="button" class="btn" data-p="testar">Mandar um teste</button><button type="button" class="btn" data-p="desligar">Desligar</button></span></div>' +
+          (s && s.proximo_aviso ? '<div class="mini">Próximo aviso: ' + quandoAviso(s.proximo_aviso) + '.</div>' : '');
+    }
+    h += linhaEstado(s);
+    h += '<div class="msg" id="agPushMsg"></div>';
+    el.innerHTML = h;
+    if (aviso) pushMsg(aviso[0], aviso[1]);
+  }
+  function pushMsg(t, tipo) { var m = $('agPushMsg'); if (m) { m.className = 'msg' + (tipo ? ' ' + tipo : ''); m.textContent = t; } }
+  async function acaoPush(e) {
+    var b = e.target.closest('[data-p]'); if (!b || b.disabled) return;
+    var a = b.dataset.p, txt = b.textContent;
+    b.disabled = true; b.innerHTML = '<span class="gira"></span> ' + (a === 'ligar' ? 'Ligando…' : a === 'testar' ? 'Mandando…' : 'Desligando…');
+    try {
+      if (a === 'ligar') {
+        await ligarAvisos(); await estado();
+        await desenharPush(['✓ Pronto! Este aparelho vai receber os avisos da agenda. Toque em "Mandar um teste" para conferir.', 'ok']);
+      } else if (a === 'testar') {
+        var r = await funcao('testar');
+        var ok = r.ok ? '✓ Mandei o teste para ' + r.enviados + ' aparelho(s). Deve chegar em alguns segundos.' + (ehIOS() ? ' (Com o app aberto, o iPhone pode não mostrar: feche o app para ver.)' : '') : '';
+        if (r.ok) pushMsg(ok, 'ok');
+        else pushMsg('O teste não chegou ao serviço de avisos. ' + (r.msg || (r.erros || []).join(' · ')), 'erro');
+        b.disabled = false; b.textContent = txt;
+        if (r.removidos) { await estado(); await desenharPush(); }
+      } else if (a === 'desligar') {
+        await desligarAvisos(); await estado();
+        await desenharPush(['Avisos desligados neste aparelho.', 'ok']);
+      }
+    } catch (er) {
+      b.disabled = false; b.textContent = txt;
+      var m = erroTxt(er);
+      if (m === 'BLOQUEADO') { await desenharPush(); return; }
+      pushMsg((a === 'ligar' ? 'Não liguei os avisos: ' : 'Não deu certo: ') + m, 'erro');
+    }
+  }
+
+  // ---------- abrir a tela ----------
+  async function abrir() {
+    if (!$('vAgenda')) return;
+    montar();
+    var sub = $('subtitulo'); if (sub) sub.textContent = 'Tarefas e compromissos';
+    if (A.carregando) return;
+    A.carregando = true;
+    try {
+      if (!BD.conf() || !BD.sessao()) { $('agLista').innerHTML = '<div class="ag-vazio">Entre na sua conta (botão ⚙) para ver a agenda.</div>'; return; }
+      var r = await Promise.all([carregar().then(function () { return null; }, function (e) { return e; }), estado()]);
+      if (r[0]) {
+        $('agLista').innerHTML = '<div class="msg erro" style="display:block">' + (semTabela(r[0])
+          ? 'O banco ainda não tem a agenda. No Supabase, abra <b>SQL Editor</b>, cole o arquivo <b>agenda.sql</b> e clique em <b>Run</b> (Parte 1 do passo a passo).'
+          : esc(erroTxt(r[0]))) + '</div>';
+      } else desenharLista();
+      desenharPush();
+      // aparelho já inscrito: confirma no banco (caso a linha tenha sumido)
+      inscricaoAtual().then(function (s) { if (s && Notification.permission === 'granted' && localStorage.getItem(K_CHAVE)) return salvarInscricao(s); }).catch(function () {});
+    } finally { A.carregando = false; }
+  }
+  G.agendaAbrir = abrir;
+
+  document.addEventListener('DOMContentLoaded', function () {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.agenda) { var b = document.querySelector('#abas button[data-a="agenda"]'); if (b) b.click(); else abrir(); }
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && document.body.getAttribute('data-aba') === 'agenda' && A.itens) abrir();
+    });
+  });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>
@@ -2301,6 +2777,7 @@
     <div class="grupo">Visão geral</div>
       <button type="button" data-a="resumo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Resumo</span></button>
       <button type="button" data-a="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Dashboard</span></button>
+      <button type="button" data-a="agenda"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M9 15l2 2 4-4"/></svg><span>Agenda</span></button>
     <div class="grupo">Movimentações</div>
       <button type="button" data-a="lancar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Novo lançamento</span></button>
       <button type="button" data-a="lista" data-f=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Lançamentos</span></button>
@@ -2417,6 +2894,9 @@
       </div>
       <div class="card"><h3>Últimas importações</h3><div id="impHist"><div class="mini">Carregando…</div></div></div>
     </div>
+
+    <!-- ===================== AGENDA ===================== -->
+    <div id="vAgenda"></div>
 
     <!-- ===================== CAIXINHAS ===================== -->
     <div id="vCx"><div class="carregando">Carregando as caixinhas…</div></div>
@@ -2862,6 +3342,7 @@ var IMP = (function () {
     if (a === 'importar' && D) carregarHistImp();
     if (a === 'cadastros' && D) desenharCad();
     if (a === 'caixinhas') desenharCx();
+    if (a === 'agenda' && window.agendaAbrir) window.agendaAbrir();
     atualizarSubtitulo();
     marcarMenu();
     document.body.classList.remove('menu-aberto');
@@ -3155,7 +3636,7 @@ var IMP = (function () {
     var nome = periodo < 0 ? 'Ano todo' : MESES_NOME[periodo];
     if (!P || P.erro) return;
     var aba = document.body.getAttribute('data-aba');
-    $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
+    $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'agenda' ? 'Tarefas e compromissos' : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
       (aba === 'lista' ? 'Lançamentos: ' : 'Período: ') + nome + '  ·  Ano ' + P.ano;
   }
 
