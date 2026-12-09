@@ -372,7 +372,17 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     if (!CACHE.ct) CACHE.ct = await sel('cartao', 'select=*&order=data.asc,criado_em.asc,id.asc');
     return CACHE.ct;
   }
-  function mudou() { var aj = CACHE.aj; limparCache(); CACHE.aj = aj; }   // os ajustes ficam (gravarAj já atualiza)
+  function mudou() { var aj = CACHE.aj; limparCache(); CACHE.aj = aj; }
+  // A tabela cartao tem a coluna subcategoria? (vem do cartao-subcategoria.sql; sem ela, a compra fica sem subcategoria)
+  var CT_SUB = null;
+  async function temSubCt() {
+    if (CT_SUB === null) {
+      try { await rest('GET', 'cartao?select=subcategoria&limit=1'); CT_SUB = true; }
+      catch (e) { if (/subcategoria|42703|column/i.test(e.message || '')) CT_SUB = false; else throw e; }
+    }
+    return CT_SUB;
+  }
+  async function tirarSubCt(rows) { if (!(await temSubCt())) rows.forEach(function (r) { delete r.subcategoria; }); return rows; }   // os ajustes ficam (gravarAj já atualiza)
 
   // ============================================================
   //  UTILITÁRIOS (iguais aos do Lancamentos.gs)
@@ -470,6 +480,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   //  lfDados
   // ============================================================
   async function lfDados() {
+    var limpos = 0;
+    try { limpos = await limparNomesParcela(); } catch (e) {}
     var aj = await ajustes(), c = cad(aj), ano = await anoUso();
     var res = {
       ano: ano, hoje: hojeIso(), ss: 'db', anos: await anosComDados(), anoNovo: 0,
@@ -481,6 +493,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     TIPOS.forEach(function (t) { res.tipos[t] = { cats: c[t].slice(), status: c.status[t].slice(), subs: fixas[t] || {} }; });
     res.tipos['Entrada'].subs[RESG] = c['Economia'].slice();
     if (res.anos.indexOf(ano) < 0) { res.anos.push(ano); res.anos.sort(); }
+    try { res.ctSub = await temSubCt(); } catch (e) { res.ctSub = true; }
+    if (limpos) res.limpos = limpos;
     return res;
   }
 
@@ -517,10 +531,10 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       if (!(parc >= 1 && parc <= 60)) throw new Error('Parcelas: de 1 a 60.');
       var mf = /^(\d{4})-(\d{2})$/.exec(String(l.fatura || ''));
       if (!mf) throw new Error('Informe o mês da 1ª fatura.');
-      var desc = String(l.descricao || '').trim() || cat;
-      var row = { data: data, descricao: desc, categoria: cat, cartao: cartao, valor: valor, parcelas: parc, primeira_fatura: mf[1] + '-' + mf[2] + '-01' };
+      var desc = String(l.descricao || '').trim() || cat, subC = String(l.subcategoria || '').trim().slice(0, 60);
+      var row = { data: data, descricao: desc, categoria: cat, subcategoria: subC, cartao: cartao, valor: valor, parcelas: parc, primeira_fatura: mf[1] + '-' + mf[2] + '-01' };
       return { tab: 'cartao', row: row, aba: 'Cartão', chave: chaveC(row),
-               texto: 'Cartão · ' + desc + ' · ' + moeda(valor) + (parc > 1 ? ' em ' + parc + 'x' : '') + ' · ' + cartao };
+               texto: 'Cartão · ' + desc + (subC ? ' (' + cat + ' / ' + subC + ')' : '') + ' · ' + moeda(valor) + (parc > 1 ? ' em ' + parc + 'x' : '') + ' · ' + cartao };
     }
     if (TIPOS.indexOf(l.tipo) < 0) throw new Error('Tipo inválido.');
     if (c[l.tipo].indexOf(cat) < 0) throw new Error('Escolha uma categoria da lista.');
@@ -567,6 +581,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function lfSalvar(l) {
     var aj = await ajustes(), c = cad(aj);
     var m = montar(c, l), g = montarGasto(c, l, m);
+    if (m.tab === 'cartao') await tirarSubCt([m.row]);
     m.row.id = novoId();
     var partes = [{ tab: m.tab, id: m.row.id, aba: m.aba, chave: m.chave }];
     if (g) {
@@ -575,7 +590,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       await ins('lancamentos', [m.row, g.row]);        // os dois juntos (ou nenhum)
     } else await ins(m.tab, [m.row]);
     mudou();
-    var novaSub = l.tipo !== 'Cartão' && l.addSub ? await subIncluir(l.tipo, m.row.categoria, m.row.subcategoria) : false;
+    var novaSub = l.addSub && m.row.subcategoria ? await subIncluir(l.tipo === 'Cartão' ? 'Saída' : l.tipo, m.row.categoria, m.row.subcategoria) : false;
     var reg = { id: String(Date.now()), ss: 'db', aba: m.aba, texto: m.texto + (g ? ' + ' + g.texto : ''), partes: partes };
     var hist = await guardarHist(reg);
     var ano = anoDe(l.tipo === 'Cartão' ? m.row.primeira_fatura : m.row.data);
@@ -616,6 +631,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function lfEditar(ref, l) {
     var aj = await ajustes(), c = cad(aj);
     var m = montar(c, l);
+    if (m.tab === 'cartao') await tirarSubCt([m.row]);
     var x = await conferir(ref), reg;
     if (x.tab === m.tab) {
       await upd(m.tab, 'id=eq.' + x.row.id, m.row);       // mantém a marca de fixo, a nota e o lote
@@ -627,7 +643,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       reg = { aba: m.aba, chave: m.chave, texto: m.texto, id: m.row.id };
     }
     mudou();
-    if (l.tipo !== 'Cartão' && l.addSub) await subIncluir(l.tipo, m.row.categoria, m.row.subcategoria);
+    if (l.addSub && m.row.subcategoria) await subIncluir(l.tipo === 'Cartão' ? 'Saída' : l.tipo, m.row.categoria, m.row.subcategoria);
     reg.ss = 'db';
     return { ok: true, msg: 'Alterado: ' + reg.texto + ' (' + reg.aba + ').', reg: reg, historico: await tirarDoHist([x.row.id]) };
   }
@@ -660,7 +676,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
              forma: r.forma, status: r.status, fixo: !!r.fixo };
   }
   function itemC(c) {
-    return { ref: refC(c), tipo: 'Cartão', data: c.data, valor: N(c.valor), cat: c.categoria, desc: c.descricao,
+    return { ref: refC(c), tipo: 'Cartão', data: c.data, valor: N(c.valor), cat: c.categoria, sub: String(c.subcategoria || ''), desc: c.descricao,
              cartao: c.cartao, parcelas: N(c.parcelas) || 1, fatura: String(c.primeira_fatura).slice(0, 7) };
   }
   async function lfListar(mes) {
@@ -724,7 +740,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function lfPainel() {
     var ano = await anoUso(), rows = await lancsAno(ano), p;
     try { p = await painel(ano, rows); } catch (e) { if (e.login || e instanceof TypeError) throw e; p = { erro: e.message }; }
-    p.subsUsadas = subsUsadas(rows);
+    p.subsUsadas = subsUsadas(rows.concat((await cartoes()).map(function (c) { return { tipo: 'Saída', categoria: c.categoria, subcategoria: c.subcategoria || '' }; })));
     return p;
   }
 
@@ -796,10 +812,11 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       var np = N(ct.parcelas) || 1, f = String(ct.primeira_fatura);
       for (var mm = 0; mm < 12; mm++) {
         var vp = parcela(ct, ano, mm);
-        soma(ct.categoria, 'Parcelas do cartão', mm, vp);
+        var subCt = String(ct.subcategoria || '').trim() || '(sem subcategoria)';   // compra do cartão entra na subcategoria dela
+        soma(ct.categoria, subCt, mm, vp);
         if (!vp) continue;
         var nP = (ano - anoDe(f)) * 12 + mm - mesDe(f) + 1;
-        det.push([ct.categoria, 'Parcelas do cartão', mm, ct.data, vp, ct.descricao, ct.cartao, nP, np, N(ct.valor)]);
+        det.push([ct.categoria, subCt, mm, ct.data, vp, ct.descricao, ct.cartao, nP, np, N(ct.valor), 'ct']);
       }
     });
     p.subS = subS; p.detS = det;
@@ -1363,6 +1380,25 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     }
     return normDesc(desc).split(' ').slice(0, 3).join(' ');
   }
+  // Tira o " - Parcela -" que a fatura do Rico põe nas compras à vista (coluna Parcela com "-")
+  function limparDescCt(d) { return String(d || '').replace(/(\s*[-–]\s*parcela\s*[-–]?\s*)+$/i, '').trim(); }
+  async function limparNomesParcela() {
+    var aj = await ajustes();
+    if (aj.limpezaParcela) return 0;
+    var rows = (await cartoes()).filter(function (c) { var d = limparDescCt(c.descricao); return d && d !== c.descricao; }), n = 0;
+    var imps = rows.length ? await sel('importados', 'select=id,registro,conf&tabela=eq.cartao') : [], porReg = {};
+    imps.forEach(function (r) { porReg[r.registro] = r; });
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i], antes = JSON.stringify(chaveC(c)), novo = limparDescCt(c.descricao);
+      await upd('cartao', 'id=eq.' + c.id, { descricao: novo });
+      var im = porReg[c.id];
+      if (im && im.conf === antes) await upd('importados', 'id=eq.' + im.id, { conf: JSON.stringify([novo, N(c.valor)]) });   // "desfazer importação" continua reconhecendo
+      n++;
+    }
+    await gravarAj('limpezaParcela', { em: new Date().toISOString(), n: n });
+    if (n) mudou();
+    return n;
+  }
   function acharCat(cats, pedacos) {
     var norm = cats.map(semAcento);
     for (var i = 0; i < pedacos.length; i++) for (var j = 0; j < cats.length; j++) if (norm[j].indexOf(pedacos[i]) >= 0) return cats[j];
@@ -1395,7 +1431,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
         sug.motivo = 'Crédito do parcelamento da fatura: fica de fora (a dívida entra pelas parcelas)'; return sug;
       }
       sug.tipo = 'Cartão';
-      if (regra && cats['Saída'].indexOf(regra.cat) >= 0) sug.cat = regra.cat;
+      if (regra && cats['Saída'].indexOf(regra.cat) >= 0) { sug.cat = regra.cat; sug.sub = regra.sub; }
       if (it.valor > 0) sug.motivo = 'Estorno/crédito: abate da fatura';
     } else {
       var entra = it.valor > 0;
@@ -1422,8 +1458,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       for (var i = 0; i < DICAS.length && !sug.cat; i++) if (DICAS[i][1] === tc && DICAS[i][0].test(d)) sug.cat = acharCat(cats[tc], DICAS[i][2]);
       if (!sug.cat) sug.cat = acharCat(cats[tc], ['outro', 'outra', 'divers', 'geral']);
     }
-    if (!sug.sub && sug.cat && sug.tipo && sug.tipo !== 'Cartão' && ctx.subs && ctx.subs[sug.tipo]) {
-      (ctx.subs[sug.tipo][sug.cat] || []).some(function (s) {
+    if (!sug.sub && sug.cat && tc && ctx.subs && ctx.subs[tc]) {
+      (ctx.subs[tc][sug.cat] || []).some(function (s) {
         var ns = normDesc(s);
         if (ns.length >= 3 && pals.indexOf(' ' + ns + ' ') >= 0) { sug.sub = s; return true; }
         return false;
@@ -1457,7 +1493,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function ctxImp() {
     var aj = await ajustes(), c = cad(aj), cats = {};
     TIPOS.forEach(function (t) { cats[t] = c[t]; });
-    return { aj: aj, c: c, cats: cats, formas: c.formas, cartoes: c.cartoes, regras: regrasDe(aj), subs: subsFixas(aj, c) };
+    return { aj: aj, c: c, cats: cats, formas: c.formas, cartoes: c.cartoes, regras: regrasDe(aj), subs: subsFixas(aj, c), ctSub: await temSubCt() };
   }
   function validarPedido(p, ctx) {
     if (!p || !Array.isArray(p.itens) || !p.itens.length) throw new Error('Nenhuma transação para importar.');
@@ -1550,9 +1586,10 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       if (e.tipo === 'Cartão') {
         if (p.modo !== 'cartao') throw new Error('Linha ' + (k + 1) + ': compra no cartão só vem da fatura.');
         if (ctx.cats['Saída'].indexOf(cat) < 0) throw new Error('Escolha a categoria de "' + o.desc + '".');
-        var descCt = o.desc.replace(/\s*[-–]?\s*parcela\s*\d+\s*(de|\/)\s*\d+/i, '').replace(/\s*\bparc\.?\s*\d+\s*(de|\/)\s*\d+/i, '').trim() || cat;
-        var c = { id: id, data: o.data, descricao: descCt, categoria: cat, cartao: p.cartao, valor: o.total, parcelas: o.parc ? o.parc.n : 1,
+        var descCt = limparDescCt(o.desc.replace(/\s*[-–]?\s*parcela\s*\d+\s*(de|\/)\s*\d+/i, '').replace(/\s*\bparc\.?\s*\d+\s*(de|\/)\s*\d+/i, '')) || cat;
+        var c = { id: id, data: o.data, descricao: descCt, categoria: cat, subcategoria: sub, cartao: p.cartao, valor: o.total, parcelas: o.parc ? o.parc.n : 1,
                   primeira_fatura: o.primeira + '-01', lote: lote };
+        if (!ctx.ctSub) delete c.subcategoria;
         cts.push(c); aba = 'Cartão';
         regs.push({ chave: o.chave, lote: lote, em: em, tabela: 'cartao', registro: id, aba: aba, conf: JSON.stringify(chaveC(c)), descricao: o.desc, valor: o.valor });
       } else {
@@ -1566,7 +1603,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       porAba[aba] = (porAba[aba] || 0) + 1;
       var rk = chaveRegra(o.desc);
       if (rk && cat && !(e.tipo === 'Cartão' && o.valor > 0))
-        regrasNovas[rk] = { txt: rk, tipo: e.tipo, cat: cat, sub: e.tipo === 'Cartão' ? '' : sub, forma: e.tipo === 'Cartão' ? '' : forma };
+        regrasNovas[rk] = { txt: rk, tipo: e.tipo, cat: cat, sub: sub, forma: e.tipo === 'Cartão' ? '' : forma };
     });
     if (regs.length) {
       try {
@@ -1607,6 +1644,101 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     });
   }
   async function lfImportacoes() { return importacoes(await lerImp()); }
+
+  // ============================================================
+  //  REGRAS DE CATEGORIA (as mesmas que a importação usa)
+  // ============================================================
+  function regrasLista(aj) {
+    return (Array.isArray(aj.regras) ? aj.regras : []).map(function (r, i) {
+      return { i: i, txt: String(r.txt || ''), tipo: String(r.tipo || ''), cat: String(r.cat || ''), sub: String(r.sub || ''), forma: String(r.forma || '') };
+    }).filter(function (r) { return normDesc(r.txt) && r.cat; });
+  }
+  async function lfRegras() { return { regras: regrasLista(await ajustes()), ctSub: await temSubCt() }; }
+  function regraValida(r, c) {
+    var txt = normDesc(r.txt).slice(0, 40), tipo = r.tipo === 'Cartão' ? 'Cartão' : TIPOS.indexOf(r.tipo) >= 0 ? r.tipo : 'Saída';
+    if (txt.replace(/\s/g, '').length < 2) throw new Error('Digite o texto que aparece na descrição (pelo menos 2 letras).');
+    var tc = tipo === 'Cartão' ? 'Saída' : tipo, cat = String(r.cat || '').trim();
+    if (c[tc].indexOf(cat) < 0) throw new Error('Escolha a categoria.');
+    return { txt: txt, tipo: tipo, cat: cat, sub: String(r.sub || '').trim().slice(0, 60), forma: String(r.forma || '').trim() };
+  }
+  // Salva (nova ou editada). i = posição da regra que está sendo editada, ou -1
+  async function lfRegraSalvar(r, i) {
+    var aj = await ajustes(), c = cad(aj), nova = regraValida(r, c), regras = clone(Array.isArray(aj.regras) ? aj.regras : []);
+    i = Number(i);
+    if (i >= 0 && regras[i]) nova.forma = nova.forma || String(regras[i].forma || '');
+    var dup = regras.findIndex(function (x, k) { return k !== i && normDesc(x.txt) === nova.txt; });
+    if (dup >= 0) { regras[dup] = nova; if (i >= 0 && regras[i]) regras.splice(i, 1); }
+    else if (i >= 0 && regras[i]) regras[i] = nova;
+    else { if (regras.length >= REGRAS_MAX) throw new Error('Limite de ' + REGRAS_MAX + ' regras. Apague algumas.'); regras.push(nova); }
+    await gravarAj('regras', regras);
+    return { ok: true, msg: 'Regra salva: ' + nova.txt.toUpperCase() + ' = ' + nova.cat + (nova.sub ? ' › ' + nova.sub : '') + '.', regras: regrasLista(aj), regra: nova };
+  }
+  async function lfRegraApagar(i, txt) {
+    var aj = await ajustes(), regras = clone(Array.isArray(aj.regras) ? aj.regras : []);
+    i = Number(i);
+    if (!regras[i] || normDesc(regras[i].txt) !== normDesc(txt)) throw new Error('As regras mudaram. Atualize a tela e tente de novo.');
+    regras.splice(i, 1);
+    await gravarAj('regras', regras);
+    return { ok: true, msg: 'Regra apagada.', regras: regrasLista(aj) };
+  }
+  // A regra que vale para uma descrição: a que tem mais texto entre as que batem (igual à importação)
+  function melhorRegra(regras, desc) {
+    var pals = ' ' + normDesc(desc) + ' ', melhor = null;
+    regras.forEach(function (r) {
+      var ok = r.txt.split(' ').every(function (w) { return pals.indexOf(' ' + w + ' ') >= 0; });
+      if (ok && (!melhor || r.txt.length > melhor.txt.length)) melhor = r;
+    });
+    return melhor;
+  }
+  // O que mudaria nos lançamentos e compras do cartão que já existem, se a regra valesse para eles
+  async function lfRegraPrevia(r) {
+    var aj = await ajustes(), c = cad(aj), alvo = regraValida(r, c), regras = regrasDe(aj), ctSub = await temSubCt(), out = [];
+    var gasto = alvo.tipo === 'Saída' || alvo.tipo === 'Cartão';
+    if (!regras.some(function (x) { return x.txt === alvo.txt; })) regras.push(alvo);
+    function confere(desc, tipo, cat, sub) {
+      var m = melhorRegra(regras, desc);
+      if (!m || m.txt !== alvo.txt) return false;
+      return cat !== alvo.cat || (!!alvo.sub && sub !== alvo.sub);
+    }
+    if (gasto) (await cartoes()).forEach(function (x) {
+      var sub = String(x.subcategoria || '');
+      if (!confere(x.descricao, 'Cartão', x.categoria, ctSub ? sub : alvo.sub)) return;
+      out.push({ tab: 'cartao', id: x.id, data: x.data, desc: x.descricao, valor: N(x.valor), cat: x.categoria, sub: sub, ct: true, parcelas: N(x.parcelas) || 1 });
+    });
+    var tipoL = gasto ? 'Saída' : alvo.tipo;
+    (await sel('lancamentos', 'select=id,tipo,data,valor,categoria,subcategoria,nota&tipo=eq.' + enc(tipoL) + '&nota=like.' + enc('Importado: *') + '&order=data.desc'))
+      .forEach(function (x) {
+        var desc = String(x.nota).replace(/^Importado:\s*/, '');
+        if (!confere(desc, x.tipo, x.categoria, String(x.subcategoria || ''))) return;
+        out.push({ tab: 'lancamentos', id: x.id, data: x.data, desc: desc, valor: N(x.valor), cat: x.categoria, sub: String(x.subcategoria || '') });
+      });
+    out.sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
+    return { regra: alvo, itens: out.slice(0, 300), total: out.length, ctSub: ctSub };
+  }
+  async function lfRegraAplicar(r, ids) {
+    var aj = await ajustes(), c = cad(aj), alvo = regraValida(r, c), ctSub = await temSubCt(), n = 0;
+    var porTab = { cartao: [], lancamentos: [] };
+    (ids || []).forEach(function (x) { if (porTab[x.tab] && /^[0-9a-f-]{36}$/i.test(x.id)) porTab[x.tab].push(x.id); });
+    for (var t in porTab) {
+      var l = porTab[t];
+      for (var i = 0; i < l.length; i += 80) {
+        var patch = { categoria: alvo.cat };
+        if (alvo.sub && (t === 'lancamentos' || ctSub)) patch.subcategoria = alvo.sub;
+        n += (await upd(t, 'id=in.(' + l.slice(i, i + 80).join(',') + ')', patch)).length;
+      }
+    }
+    // a chave de conferência dos lançamentos inclui a categoria: atualiza a memória de importação para o "desfazer" continuar funcionando
+    if (porTab.lancamentos.length) {
+      var imps = await sel('importados', 'select=id,registro,conf&tabela=eq.lancamentos'), alvoIds = {};
+      porTab.lancamentos.forEach(function (id) { alvoIds[id] = true; });
+      for (var k = 0; k < imps.length; k++) {
+        var im = imps[k]; if (!alvoIds[im.registro]) continue;
+        try { var cf = JSON.parse(im.conf); cf[1] = alvo.cat; await upd('importados', 'id=eq.' + im.id, { conf: JSON.stringify(cf) }); } catch (e) {}
+      }
+    }
+    mudou();
+    return { ok: true, n: n, msg: n + (n === 1 ? ' lançamento mudou' : ' lançamentos mudaram') + ' para ' + alvo.cat + (alvo.sub ? ' › ' + alvo.sub : '') + '.' };
+  }
 
   async function lfDesfazerImportacao(lote) {
     var regs = await sel('importados', 'select=*&lote=eq.' + enc(lote));
@@ -1818,7 +1950,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
-      lfMetaEcoSalvar: lfMetaEcoSalvar, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno
+      lfMetaEcoSalvar: lfMetaEcoSalvar, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
+      lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
     },
     _int: { painel: painel, parcela: parcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
   };
@@ -2727,6 +2860,15 @@ function olhosSenha(raiz) {
   .meta-alerta input { width:70px; padding:7px 8px; font-size:15px; text-align:right; }
   .cad-ano select { width:auto; padding:8px 10px; }
   .cad-novo { margin-top:10px; padding:10px 12px; border:1px dashed var(--linha); border-radius:10px; }
+  .rg-it .nm b { font-size:14px; word-break:break-word; }
+  .rg-it .nm small { display:block; margin:2px 0 0 !important; }
+  .rg-form { margin-top:12px; padding:10px 12px; border:1px dashed var(--linha); border-radius:10px; }
+  .rg-form.ed { margin-top:6px; border-style:solid; }
+  .rg-form select { flex:1 1 140px; width:auto; padding:8px 10px; font-size:15px; }
+  .rg-prev { margin:8px 0 12px; padding:10px 12px; border:1px solid var(--destaque); border-radius:10px; }
+  .rg-prev .imp-it { grid-template-columns:22px 44px minmax(0,1fr) auto; }
+  .rg-prev .tag b { color:var(--texto); }
+  .rg-aviso { background:var(--pagina); border:1px solid var(--alerta); border-radius:9px; padding:8px 10px; font-size:13px; margin:8px 0; line-height:1.45; }
   .cad-novo ul { margin:6px 0 0; padding-left:18px; color:var(--texto2); font-size:13px; line-height:1.5; }
 </style>
 </head>
@@ -2862,7 +3004,7 @@ function olhosSenha(raiz) {
         <div id="impConc"></div>
         <div id="impLista"></div>
         <button type="button" class="imp-ok" id="impOk">Importar</button>
-        <div class="nota">O app lembra a categoria que você escolher para cada estabelecimento e usa na próxima vez (aba "Regras de importação" da planilha, que dá para editar).</div>
+        <div class="nota">O app lembra a categoria que você escolher para cada estabelecimento e usa na próxima vez (dá para ver e corrigir em Cadastros → Regras de categoria).</div>
       </div>
       <div class="card"><h3>Últimas importações</h3><div id="impHist"><div class="mini">Carregando…</div></div></div>
     </div>
@@ -2895,6 +3037,11 @@ function olhosSenha(raiz) {
         <p class="mini">Quanto % de cada renda você quer guardar. Escolha a categoria de entrada de cada emprego (ou só a subcategoria, se os dois ficam na mesma categoria). Todo mês o app soma a renda que entrou (e a que ainda vai entrar), calcula quanto você deveria guardar e compara com a Economia lançada no mês (guardada + a guardar). O andamento aparece no Resumo.</p>
         <div id="cadEco"></div>
         <div class="msg" id="ecoMsg"></div>
+      </div>
+      <div class="card" id="cardRegras">
+        <h3>Regras de categoria <span class="mini" id="cadRegrasTot"></span></h3>
+        <p class="mini">Quando a descrição do extrato ou da fatura tiver o texto, o app já escolhe a categoria e a subcategoria. O app cria regras sozinho quando você importa; aqui você vê, corrige e cria as suas. Ao salvar, dá para aplicar a regra também no que já foi importado.</p>
+        <div id="cadRegras"><div class="mini">Carregando…</div></div>
       </div>
       <div class="card"><h3>Formas de pagamento</h3><div id="cadFormas"></div></div>
       <div class="card"><h3>Cartões</h3><div id="cadCartoes"></div></div>
@@ -2946,7 +3093,7 @@ function olhosSenha(raiz) {
       <div class="nao-resg"><label for="categoria" id="rotCat">Categoria</label>
       <select id="categoria" required></select></div>
 
-      <div class="so-mes">
+      <div>
         <label for="subSel"><span id="rotSub">Subcategoria</span> <span id="dicaSub"></span></label>
         <select id="subSel"></select>
         <div id="subOutra">
@@ -2954,6 +3101,8 @@ function olhosSenha(raiz) {
           <datalist id="listaSub"></datalist>
           <label class="ck" id="subAddBox"><input type="checkbox" id="subAdd"> <span id="subAddTxt">Guardar na lista desta categoria</span></label>
         </div>
+      </div>
+      <div class="so-mes">
         <label for="forma">Forma</label>
         <select id="forma"></select>
         <div id="boxGasto" style="display:none">
@@ -3123,7 +3272,7 @@ var IMP = (function () {
       else { var cr = valor(l[col.cred]), db = valor(l[col.deb]); v = (isFinite(cr) && cr ? Math.abs(cr) : 0) - (isFinite(db) && db ? Math.abs(db) : 0); }
       if (!isFinite(v) || !v) return;
       if (col.dc !== undefined) { var dc = sa(l[col.dc]); if (/^(d|deb|saida)/.test(dc)) v = -Math.abs(v); else if (/^(c|cred|entrada)/.test(dc)) v = Math.abs(v); }
-      if (col.parc !== undefined && l[col.parc] && !parcela(desc)) desc += ' - Parcela ' + l[col.parc];
+      if (col.parc !== undefined && /\d/.test(l[col.parc] || '') && !parcela(desc)) desc += ' - Parcela ' + l[col.parc];   // "-" = à vista
       itens.push({ data: dt, desc: desc, valor: v, id: col.id !== undefined ? l[col.id] || '' : '', semAno: !temAno(bruto) });
     });
     return { formato: 'CSV', cabecalho: cab >= 0, banco: nubankCartao || nubankConta ? 'Nubank' : '', tipo: nubankCartao ? 'cartao' : nubankConta ? 'conta' : '', itens: itens };
@@ -3352,7 +3501,7 @@ var IMP = (function () {
     if (a === 'painel' || a === 'resumo') setTimeout(desenharPainel, 0);   // o painel estava oculto: redesenha no tamanho certo
     if (a === 'lista' && D) carregarLista();
     if (a === 'importar' && D) carregarHistImp();
-    if (a === 'cadastros' && D) desenharCad();
+    if (a === 'cadastros' && D) { desenharCad(); carregarRegras(); }
     if (a === 'caixinhas') desenharCx();
     atualizarSubtitulo();
     marcarMenu();
@@ -3515,12 +3664,13 @@ var IMP = (function () {
   function detMaior() {
     var el = $('gMaioresDet'), f = $('filtroCat').value;
     if (!maiorSel || maiorSel.cat !== f) { maiorSel = null; el.innerHTML = ''; return; }
-    var cat = maiorSel.cat, sub = maiorSel.sub, cartao = sub === 'Parcelas do cartão';
+    var cat = maiorSel.cat, sub = maiorSel.sub, cartao = sub === 'Parcelas do cartão';   // (versão antiga do painel)
     var per = periodo < 0 ? 'no ano' : 'em ' + MESES_NOME[periodo];
     var expl = cartao
       ? 'São as compras feitas no cartão com a categoria "' + esc(cat) + '". Entra só a <b>parcela</b> que cai na fatura ' + (periodo < 0 ? 'de cada mês' : 'de ' + MESES_NOME[periodo]) +
         ', não o valor total da compra. O pagamento da fatura não entra de novo, para não contar duas vezes.'
-      : 'São as saídas já pagas com a categoria "' + esc(cat) + '"' + (sub === '(sem subcategoria)' ? ' e sem subcategoria' : ' e a subcategoria "' + esc(sub) + '"') + ' ' + per + '. Pendentes ainda não entram.';
+      : 'São os gastos com a categoria "' + esc(cat) + '"' + (sub === '(sem subcategoria)' ? ' e sem subcategoria' : ' e a subcategoria "' + esc(sub) + '"') + ' ' + per +
+        ': as saídas já pagas e as compras no cartão (💳, entra só a parcela que cai na fatura). Pendentes ainda não entram.';
     var topo = '<div class="detM"><div class="detT"><b>' + esc(sub) + '</b> <span>' + esc(cat) + ' · ' + per + '</span><button type="button" class="btn" data-fechar-det>fechar</button></div>' +
                '<div class="detE">' + expl + '</div>';
     if (!P.detS) { el.innerHTML = topo + '<div class="vazio">Para ver os lançamentos, cole o Lancamentos.gs novo no Apps Script e faça Nova versão.</div></div>'; return; }
@@ -3529,8 +3679,8 @@ var IMP = (function () {
     var tot = soma(lista.map(function (d) { return d[4]; }));
     var linhas = lista.map(function (d) {
       var titulo, meta;
-      if (cartao) {
-        titulo = d[5] || '(compra sem descrição)';
+      if (cartao || d[10] === 'ct') {
+        titulo = (cartao ? '' : '💳 ') + (d[5] || '(compra sem descrição)');
         meta = [d[6], d[8] > 1 ? 'parcela ' + d[7] + ' de ' + d[8] + ' (compra de ' + R(d[9]) + ')' : 'à vista', periodo < 0 ? 'fatura de ' + MESES_NOME[d[2]] : ''].filter(String).join(' · ');
       } else {
         titulo = sub === '(sem subcategoria)' ? cat : sub;
@@ -3684,7 +3834,7 @@ var IMP = (function () {
     var resg = ehResg(x), menos = resg && filtroL === 'Economia' && id.charAt(0) === 'l';
     var titulo = x.tipo === 'Cartão' ? (x.desc || x.cat) : resg ? (x.sub || 'Caixinha não informada') + ' · resgate' : x.cat + (x.sub ? ' / ' + x.sub : '');
     var meta = x.tipo === 'Cartão'
-      ? x.cat + ' · ' + x.cartao + (x.parcelas > 1 ? ' · ' + x.parcelas + 'x de ' + R(x.valor / x.parcelas) : ' · à vista')
+      ? esc(x.cat) + (x.sub ? ' / ' + esc(x.sub) : '') + ' · ' + esc(x.cartao) + (x.parcelas > 1 ? ' · ' + x.parcelas + 'x de ' + R(x.valor / x.parcelas) : ' · à vista')
       : (resg ? RESG : x.tipo) + (x.forma ? ' · ' + esc(x.forma) : '') + ' · ' + (x.status === 'Pendente' ? '<b>Pendente</b>' : esc(x.status)) + (x.fixo ? ' · fixo' : '');
     var acoes = '';
     if (x.status === 'Pendente') acoes += '<button type="button" class="btn forte" data-acao="pago" data-id="' + id + '">' + (x.tipo === 'Entrada' ? 'Recebi' : x.tipo === 'Economia' ? 'Guardei' : 'Paguei') + '</button>';
@@ -4301,6 +4451,7 @@ var IMP = (function () {
     if (x.tipo === 'Cartão') {
       $('descricao').value = x.desc || ''; $('cartao').value = x.cartao; $('parcelas').value = x.parcelas || 1;
       $('fatura').value = x.fatura || mesSeguinte(x.data); faturaMexida = true;
+      atualizarSubs(x.sub || '');
     } else {
       atualizarSubs(x.sub || '');
       if (x.forma) $('forma').value = x.forma;
@@ -4413,12 +4564,13 @@ var IMP = (function () {
   }
   // ---------------- subcategoria: lista fixa da categoria + "Outra" (digitar na hora) ----------------
   var SUB_OUTRA = '__outra__';
-  function subsFixas(t, cat) { return ((D.tipos[t] || {}).subs || {})[cat] || []; }
+  function subsFixas(t, cat) { if (t === 'Cartão') t = 'Saída'; return ((D.tipos[t] || {}).subs || {})[cat] || []; }
   function subsUsadas(t, cat) { return (P && P.subsUsadas && P.subsUsadas[t] && P.subsUsadas[t][cat]) || []; }
   function ordenar(l) { return l.slice().sort(function (a, b) { return a.localeCompare(b, 'pt-BR'); }); }
+  function tipoSub() { return tipo === 'Cartão' ? 'Saída' : tipo; }
   function atualizarSubs(valor) {
-    if (tipo === 'Cartão' || !D) return;
-    var cat = $('categoria').value, fixas = subsFixas(tipo, cat), atual = valor !== undefined ? valor : $('sub').value;
+    if (!D) return;
+    var cat = $('categoria').value, fixas = subsFixas(tipoSub(), cat), atual = valor !== undefined ? valor : $('sub').value;
     if (modoResg) {
       $('subSel').innerHTML = '<option value="">Escolha a caixinha…</option>' + fixas.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('');
       $('listaSub').innerHTML = ''; $('dicaSub').textContent = '';
@@ -4431,7 +4583,7 @@ var IMP = (function () {
     $('subSel').innerHTML = '<option value="">' + (fixas.length ? '— sem subcategoria —' : '— nenhuma —') + '</option>' +
       ordenar(fixas).map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') +
       '<option value="' + SUB_OUTRA + '">✏️ Outra (digitar)…</option>';
-    var outras = subsUsadas(tipo, cat).filter(function (s) { return fixas.indexOf(s) < 0; });
+    var outras = subsUsadas(tipoSub(), cat).filter(function (s) { return fixas.indexOf(s) < 0; });
     $('listaSub').innerHTML = ordenar(outras).map(function (s) { return '<option value="' + esc(s) + '">'; }).join('');
     $('dicaSub').textContent = resgate ? '(o nome da caixinha)' : '';
     $('subAddTxt').textContent = 'Guardar na lista de ' + cat;
@@ -4440,7 +4592,7 @@ var IMP = (function () {
   // coloca um valor no campo: se estiver na lista, escolhe; se não, abre o "Outra" já preenchido
   function setSub(v) {
     v = String(v || '').trim();
-    var fixas = tipo === 'Cartão' || !D ? [] : subsFixas(tipo, $('categoria').value);
+    var fixas = !D ? [] : subsFixas(tipoSub(), $('categoria').value);
     $('sub').value = v;
     if (!v) $('subSel').value = '';
     else if (fixas.indexOf(v) >= 0) $('subSel').value = v;
@@ -4455,7 +4607,7 @@ var IMP = (function () {
   function atualizarAddSub() {
     var v = $('sub').value.trim(), cat = $('categoria').value;
     var pode = $('subSel').value === SUB_OUTRA && v && cat !== 'Resgate da caixinha' && favIdx === null &&
-               !subsFixas(tipo, cat).some(function (s) { return s.toLowerCase() === v.toLowerCase(); });
+               !subsFixas(tipoSub(), cat).some(function (s) { return s.toLowerCase() === v.toLowerCase(); });
     $('subAddBox').classList.toggle('ve', !!pode);
   }
   function mostrar(t, html) { var m = $('msg'); m.className = 'msg ' + t; m.innerHTML = html; }
@@ -4475,11 +4627,10 @@ var IMP = (function () {
   function salvar(ev) {
     ev.preventDefault();
     var l = { tipo:tipo, valor:$('valor').value, data:$('data').value, categoria:$('categoria').value };
+    l.subcategoria = $('sub').value;
+    if ($('subAddBox').classList.contains('ve') && $('subAdd').checked) l.addSub = true;
     if (tipo === 'Cartão') { l.descricao = $('descricao').value; l.cartao = $('cartao').value; l.parcelas = $('parcelas').value; l.fatura = $('fatura').value; }
-    else {
-      l.subcategoria = $('sub').value; l.forma = $('forma').value; l.status = $('status').value;
-      if ($('subAddBox').classList.contains('ve') && $('subAdd').checked) l.addSub = true;
-    }
+    else { l.forma = $('forma').value; l.status = $('status').value; }
     if (modoResg) {
       l.subcategoria = $('subSel').value; delete l.addSub;
       if (D.tipos['Economia'].cats.indexOf(l.subcategoria) < 0) { mostrar('erro', 'Escolha de qual caixinha saiu o dinheiro.'); $('subSel').focus(); return; }
@@ -4534,7 +4685,7 @@ var IMP = (function () {
   var ENVIO = [];
   function resumoLanc(l, resg) {
     var v = OCULTO ? MASCARA : 'R$ ' + String(l.valor).trim();
-    if (l.tipo === 'Cartão') return 'Cartão · ' + v + ' · ' + (String(l.descricao || '').trim() || l.categoria);
+    if (l.tipo === 'Cartão') return 'Cartão · ' + v + ' · ' + (String(l.descricao || '').trim() || l.categoria) + (String(l.subcategoria || '').trim() ? ' (' + String(l.subcategoria).trim() + ')' : '');
     if (resg) return 'Resgate · ' + v + ' · ' + l.subcategoria + (l.gasto ? ' + gasto em ' + l.gasto.categoria : '');
     return l.tipo + ' · ' + v + ' · ' + l.categoria + (String(l.subcategoria || '').trim() ? ' / ' + String(l.subcategoria).trim() : '');
   }
@@ -4555,10 +4706,10 @@ var IMP = (function () {
         ENVIO.splice(ENVIO.indexOf(x), 1); desenharEnvio();
         mostrar('ok', '✓ ' + esc(r.reg.texto) + '<br><small>' + esc(r.msg) + '</small>');
         desenharHist(r.historico);
-        if (x.tipo !== 'Cartão' && !x.resg) {
-          var s = (l.subcategoria || '').trim();
-          if (r.novaSub) { var fx = D.tipos[x.tipo].subs[l.categoria] = D.tipos[x.tipo].subs[l.categoria] || []; if (fx.indexOf(s) < 0) fx.push(s); gravarCache(); }
-          else if (s && P && P.subsUsadas && P.subsUsadas[x.tipo]) { var us = P.subsUsadas[x.tipo][l.categoria] = P.subsUsadas[x.tipo][l.categoria] || []; if (us.indexOf(s) < 0) us.push(s); }
+        if (!x.resg) {
+          var s = (l.subcategoria || '').trim(), ts = x.tipo === 'Cartão' ? 'Saída' : x.tipo;
+          if (r.novaSub) { var fx = D.tipos[ts].subs[l.categoria] = D.tipos[ts].subs[l.categoria] || []; if (fx.indexOf(s) < 0) fx.push(s); gravarCache(); }
+          else if (s && P && P.subsUsadas && P.subsUsadas[ts]) { var us = P.subsUsadas[ts][l.categoria] = P.subsUsadas[ts][l.categoria] || []; if (us.indexOf(s) < 0) us.push(s); }
         }
         if (x.fav) {
           var fav = x.fav; x.fav = null;
@@ -4585,7 +4736,7 @@ var IMP = (function () {
     setTipo(x.resg ? 'Resgate' : x.tipo);
     $('data').value = l.data;
     if (!x.resg && [].some.call($('categoria').options, function (o) { return o.value === l.categoria; })) $('categoria').value = l.categoria;
-    if (x.tipo === 'Cartão') { $('descricao').value = l.descricao || ''; $('cartao').value = l.cartao; $('parcelas').value = l.parcelas || 1; $('fatura').value = l.fatura; faturaMexida = true; }
+    if (x.tipo === 'Cartão') { $('descricao').value = l.descricao || ''; $('cartao').value = l.cartao; $('parcelas').value = l.parcelas || 1; $('fatura').value = l.fatura; faturaMexida = true; atualizarSubs(l.subcategoria || ''); }
     else {
       atualizarSubs(l.subcategoria || '');
       if (l.forma) $('forma').value = l.forma; if (l.status) $('status').value = l.status;
@@ -4720,7 +4871,7 @@ var IMP = (function () {
   }
   // subcategoria na prévia: lista fixa da categoria + "Outra…" (vira um campo para digitar)
   function subImpHtml(x, k) {
-    var fixas = x.tipo && x.cat ? subsFixas(x.tipo, x.cat) : [];
+    var fixas = x.tipo && x.cat ? subsFixas(x.tipo === 'Cartão' ? 'Saída' : x.tipo, x.cat) : [];
     if (x.subLivre || (x.sub && fixas.indexOf(x.sub) < 0 && !fixas.length))
       return '<input class="impSub" data-i="' + k + '" placeholder="Subcategoria (opcional)" value="' + esc(x.sub || '') + '">';
     var ops = ordenar(fixas);
@@ -4751,7 +4902,7 @@ var IMP = (function () {
       var lista = x.tipo ? D.tipos[x.tipo === 'Cartão' ? 'Saída' : x.tipo].cats : [];
       var ed = !x.tipo || x.bloqueio ? '' : '<div class="imp-ed">' + tipoSel +
         '<select class="impCat" data-i="' + k + '">' + opcoesHtml(lista, x.cat, x.tipo) + '</select>' +
-        (cartao ? '' : subImpHtml(x, k)) + '</div>';
+        subImpHtml(x, k) + '</div>';
       return '<div class="imp-it' + (x.marcado ? '' : ' off') + '" id="impIt' + k + '">' +
         '<input type="checkbox" class="impCk" data-i="' + k + '"' + (x.marcado ? ' checked' : '') + (x.bloqueio || !x.tipo ? ' disabled' : '') + '>' +
         '<div class="d">' + dataBR(x.data) + '</div>' +
@@ -5105,6 +5256,132 @@ var IMP = (function () {
   }
   function ecoMsg(t, txt) { var m = $('ecoMsg'); if (m) { m.className = 'msg ' + t; m.textContent = txt; } }
   function metaMsg(t, txt) { var m = $('metaMsg'); if (m) { m.className = 'msg ' + t; m.textContent = txt; } }
+
+  // ---------------- regras de categoria ----------------
+  var RG = { lista: null, ctSub: true, busca: '', ed: -1, apagar: -1, prev: null, ver: 30 };
+  function carregarRegras() {
+    google.script.run
+      .withSuccessHandler(function (r) { RG.lista = r.regras; RG.ctSub = r.ctSub; desenharRegras(); })
+      .withFailureHandler(function (e) { $('cadRegras').innerHTML = '<div class="msg erro" style="display:block">Não carregou as regras: ' + esc(e.message || e) + '</div>'; })
+      .lfRegras();
+  }
+  function rgTipoCat(r) { return r.tipo === 'Cartão' || !r.tipo || !D.tipos[r.tipo] ? 'Saída' : r.tipo; }
+  function rgOpSub(tc, cat, atual) {
+    var l = ordenar(subsFixas(tc, cat).concat(subsUsadas(tc, cat).filter(function (s) { return subsFixas(tc, cat).indexOf(s) < 0; })));
+    if (atual && l.indexOf(atual) < 0) l.unshift(atual);
+    return '<option value="">— sem subcategoria —</option>' + l.map(function (s) { return '<option' + (s === atual ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('');
+  }
+  function rgForm(r, i) {
+    var tc = rgTipoCat(r), cats = D.tipos[tc].cats;
+    return '<div class="rg-form' + (i >= 0 ? ' ed' : '') + '" data-rgi="' + i + '">' + (i >= 0 ? '' : '<b style="font-size:13px">Nova regra</b>') +
+      '<div class="cad-ed"' + (i >= 0 ? ' style="margin-top:0"' : '') + '><input data-rgf="txt" maxlength="40" autocomplete="off" placeholder="Texto na descrição (ex.: UBER)" value="' + esc((r.txt || '').toUpperCase()) + '"></div>' +
+      '<div class="cad-ed"><select data-rgf="cat" data-tc="' + tc + '">' + opcoesHtml(cats, r.cat, tc) + '</select>' +
+      '<select data-rgf="sub">' + rgOpSub(tc, r.cat, r.sub) + '</select></div>' +
+      '<label class="ck"><input type="checkbox" data-rgf="apl" checked> Aplicar também nos lançamentos e compras do cartão que já existem</label>' +
+      '<div class="cad-ed" style="margin-top:10px"><button type="button" class="btn forte" data-rg="salvar" style="padding:8px 14px;font-size:14px">Salvar regra</button>' +
+      (i >= 0 ? '<button type="button" class="btn" data-rg="cancelar" style="padding:8px 14px;font-size:14px">Cancelar</button>' : '') + '</div>' +
+      '<div class="msg" data-rgmsg></div></div>';
+  }
+  function rgDestino(r) { return icoHtml(rgTipoCat(r), r.cat) + esc(r.cat) + (r.sub ? ' › ' + esc(r.sub) : ''); }
+  function desenharRegras() {
+    if (!RG.lista || !D) return;
+    var l = RG.lista, b = semAcento(RG.busca.trim()), h = '';
+    $('cadRegrasTot').textContent = l.length + (l.length === 1 ? ' regra' : ' regras');
+    if (!RG.ctSub) h += '<div class="rg-aviso">Para as compras do cartão guardarem a <b>subcategoria</b>, rode uma vez o arquivo <b>cartao-subcategoria.sql</b> no Supabase (SQL Editor → New query → Run). Até lá, nelas muda só a categoria.</div>';
+    if (RG.prev) h += rgPrevHtml();
+    if (l.length > 8) h += '<div class="cad-ed" style="margin:4px 0 6px"><input data-rgf="busca" placeholder="Procurar regra… (ex.: uber)" value="' + esc(RG.busca) + '"></div>';
+    var vis = l.filter(function (r) { return !b || semAcento(r.txt + ' ' + r.cat + ' ' + r.sub).indexOf(b) >= 0; }).slice().reverse();   // as mais novas primeiro
+    vis.slice(0, RG.ver).forEach(function (r) {
+      if (RG.ed === r.i) { h += '<div class="cad-it rg-it">' + rgForm(r, r.i) + '</div>'; return; }
+      h += '<div class="cad-it rg-it"><div class="cad-lin"><div class="nm"><b>' + esc(r.txt.toUpperCase()) + '</b><small>' + rgDestino(r) + '</small></div>' +
+        '<div class="a"><button type="button" class="btn" data-rg="editar" data-i="' + r.i + '">editar</button>' +
+        '<button type="button" class="btn' + (RG.apagar === r.i ? ' perigo' : '') + '" data-rg="apagar" data-i="' + r.i + '">' + (RG.apagar === r.i ? 'apagar?' : '✕') + '</button></div></div></div>';
+    });
+    if (!vis.length) h += '<div class="vazio">' + (b ? 'Nenhuma regra com "' + esc(RG.busca) + '".' : 'Nenhuma regra ainda. Elas aparecem quando você importa um extrato, ou crie abaixo.') + '</div>';
+    if (vis.length > RG.ver) h += '<button type="button" class="btn" data-rg="mais" style="margin-top:8px">ver mais (' + (vis.length - RG.ver) + ')</button>';
+    h += rgForm({ tipo: 'Saída', txt: '', cat: '', sub: '' }, -1);
+    $('cadRegras').innerHTML = h;
+  }
+  function rgPrevHtml() {
+    var p = RG.prev, it = p.itens, marc = it.filter(function (x) { return x.marcado; }).length, rg = p.regra;
+    var h = '<div class="rg-prev" id="rgPrev"><h3 style="margin:0 0 6px">Confira antes de mudar</h3>';
+    if (!it.length) return h + '<p class="mini">Nenhum lançamento antigo com <b>' + esc(rg.txt.toUpperCase()) + '</b> precisa mudar.</p><button type="button" class="btn" data-rg="prevFechar">ok</button></div>';
+    h += '<p class="mini">Achei <b>' + p.total + '</b> ' + (p.total === 1 ? 'lançamento' : 'lançamentos') + ' com <b>' + esc(rg.txt.toUpperCase()) + '</b> na descrição em outra categoria' +
+      (p.total > it.length ? ' (mostrando os ' + it.length + ' mais novos)' : '') + '. Desmarque o que não quiser mudar. Nada muda até você tocar em "Mudar".</p>';
+    h += it.map(function (x, k) {
+      var de = esc(x.cat) + (x.sub ? ' › ' + esc(x.sub) : '');
+      return '<div class="imp-it' + (x.marcado ? '' : ' off') + '"><input type="checkbox" data-rgck="' + k + '"' + (x.marcado ? ' checked' : '') + '>' +
+        '<div class="d">' + dataBR(x.data) + '</div><div class="t"><div class="ds" title="' + esc(x.desc) + '">' + (x.ct ? '💳 ' : '') + esc(x.desc) + '</div>' +
+        '<div class="m"><span class="tag">' + de + ' → <b>' + esc(rg.cat) + (rg.sub && (!x.ct || p.ctSub) ? ' › ' + esc(rg.sub) : '') + '</b></span></div></div>' +
+        '<div class="v">' + R(x.valor) + (x.ct && x.parcelas > 1 ? '<div class="mini">em ' + x.parcelas + 'x</div>' : '') + '</div></div>';
+    }).join('');
+    return h + '<div class="cad-ed" style="margin-top:12px"><button type="button" class="btn forte" data-rg="aplicar" style="padding:8px 14px;font-size:14px"' + (marc ? '' : ' disabled') + '>' +
+      (marc ? 'Mudar ' + marc + (marc === 1 ? ' lançamento' : ' lançamentos') : 'Nada marcado') + '</button>' +
+      '<button type="button" class="btn" data-rg="prevFechar" style="padding:8px 14px;font-size:14px">Cancelar</button></div>' +
+      '<p class="mini" style="margin-top:8px">Só mexe no que veio de importação (tem a descrição do banco). O que você digitou à mão fica como está.</p><div class="msg" data-rgmsg></div></div>';
+  }
+  function rgMsg(el, t, txt) { var m = el && el.querySelector('[data-rgmsg]'); if (m) { m.className = 'msg ' + t; m.style.display = 'block'; m.innerHTML = txt; } }
+  function cliqueRegras(e) {
+    var b = e.target.closest('[data-rg]'); if (!b) return;
+    var ac = b.dataset.rg, i = +b.dataset.i;
+    if (ac === 'editar') { RG.ed = i; RG.apagar = -1; desenharRegras(); var f = $('cadRegras').querySelector('.rg-form.ed [data-rgf="txt"]'); if (f) f.focus(); return; }
+    if (ac === 'cancelar') { RG.ed = -1; return desenharRegras(); }
+    if (ac === 'mais') { RG.ver += 50; return desenharRegras(); }
+    if (ac === 'prevFechar') { RG.prev = null; return desenharRegras(); }
+    if (ac === 'apagar') {
+      if (RG.apagar !== i) { RG.apagar = i; return desenharRegras(); }
+      var r0 = RG.lista.filter(function (x) { return x.i === i; })[0], soltaA = ocupar(b, '');
+      return google.script.run
+        .withSuccessHandler(function (r) { RG.lista = r.regras; RG.apagar = -1; RG.ed = -1; desenharRegras(); })
+        .withFailureHandler(function (er) { soltaA('✕'); rgMsg($('cadRegras').querySelector('.rg-form:not(.ed)'), 'erro', 'Não apagou: ' + esc(er.message || er)); })
+        .lfRegraApagar(i, r0 ? r0.txt : '');
+    }
+    if (ac === 'salvar') {
+      var fm = b.closest('.rg-form'), idx = +fm.dataset.rgi, orig = RG.lista.filter(function (x) { return x.i === idx; })[0];
+      var reg = { txt: fm.querySelector('[data-rgf="txt"]').value, cat: fm.querySelector('[data-rgf="cat"]').value, sub: fm.querySelector('[data-rgf="sub"]').value,
+                  tipo: orig ? orig.tipo : 'Saída' };
+      var apl = fm.querySelector('[data-rgf="apl"]').checked;
+      if (!reg.txt.trim()) { rgMsg(fm, 'erro', 'Digite o texto que aparece na descrição.'); fm.querySelector('[data-rgf="txt"]').focus(); return; }
+      if (!reg.cat) { rgMsg(fm, 'erro', 'Escolha a categoria.'); fm.querySelector('[data-rgf="cat"]').focus(); return; }
+      var solta = ocupar(b, 'Salvando…');
+      return google.script.run
+        .withSuccessHandler(function (r) {
+          RG.lista = r.regras; RG.ed = -1; RG.apagar = -1;
+          if (!apl) { desenharRegras(); rgMsg($('cadRegras').querySelector('.rg-form'), 'ok', '✓ ' + esc(r.msg)); return; }
+          google.script.run
+            .withSuccessHandler(function (p) {
+              p.itens.forEach(function (x) { x.marcado = true; }); RG.prev = p; desenharRegras();
+              var pv = $('rgPrev'); if (pv) pv.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            })
+            .withFailureHandler(function (er) { desenharRegras(); rgMsg($('cadRegras').querySelector('.rg-form'), 'erro', 'A regra foi salva, mas não deu para procurar os antigos: ' + esc(er.message || er)); })
+            .lfRegraPrevia(r.regra);
+        })
+        .withFailureHandler(function (er) { solta('Salvar regra'); rgMsg(fm, 'erro', 'Não salvou: ' + esc(er.message || er)); })
+        .lfRegraSalvar(reg, idx);
+    }
+    if (ac === 'aplicar') {
+      var p = RG.prev, ids = p.itens.filter(function (x) { return x.marcado; }).map(function (x) { return { tab: x.tab, id: x.id }; });
+      var soltaP = ocupar(b, 'Mudando…');
+      return google.script.run
+        .withSuccessHandler(function (r) {
+          RG.prev = null; desenharRegras();
+          rgMsg($('cadRegras').querySelector('.rg-form'), 'ok', '✓ ' + esc(r.msg));
+          LISTA = null; depoisDeMudar();
+        })
+        .withFailureHandler(function (er) { soltaP('Mudar'); rgMsg($('rgPrev'), 'erro', 'Não deu certo: ' + esc(er.message || er)); })
+        .lfRegraAplicar(p.regra, ids);
+    }
+  }
+  function mudouRegras(e) {
+    var el = e.target;
+    if (el.dataset.rgck !== undefined) {
+      var x = RG.prev.itens[+el.dataset.rgck]; x.marcado = el.checked; el.closest('.imp-it').classList.toggle('off', !el.checked);
+      var n = RG.prev.itens.filter(function (y) { return y.marcado; }).length, bt = $('rgPrev').querySelector('[data-rg="aplicar"]');
+      bt.disabled = !n; bt.textContent = n ? 'Mudar ' + n + (n === 1 ? ' lançamento' : ' lançamentos') : 'Nada marcado';
+      return;
+    }
+    if (el.dataset.rgf === 'cat') { var sb = el.parentNode.querySelector('[data-rgf="sub"]'); sb.innerHTML = rgOpSub(el.dataset.tc, el.value, ''); }
+  }
   function cliqueCad(e) {
     var b = e.target.closest('[data-ac]'); if (!b || b.tagName === 'SELECT') return;
     var ac = b.dataset.ac, l = b.dataset.l, n = b.dataset.n, cat = b.dataset.c, sub = b.dataset.s;
@@ -5171,6 +5448,7 @@ var IMP = (function () {
 
   function iniciar(d, doCache) {
     var jaIniciado = !!D;
+    if (d.limpos) { delete d.limpos; LISTA = null; setTimeout(function () { if (typeof depoisDeMudar === 'function') depoisDeMudar(); }, 0); }   // nomes das compras do cartão foram limpos agora
     D = d;
     if (jaIniciado) {                     // chegou a versão nova: atualiza as listas sem apagar o que você está digitando
       var cat = $('categoria').value, forma = $('forma').value, st = $('status').value, ct = $('cartao').value;
@@ -5317,6 +5595,19 @@ var IMP = (function () {
     $('impOk').addEventListener('click', importarAgora);
     $('impHist').addEventListener('click', desfazerImp);
     $('vCad').addEventListener('click', cliqueCad);
+    $('cadRegras').addEventListener('click', cliqueRegras);
+    $('cadRegras').addEventListener('change', mudouRegras);
+    $('cadRegras').addEventListener('input', function (e) {
+      if (e.target.dataset.rgf !== 'busca') return;
+      RG.busca = e.target.value; RG.ver = 30;
+      var pos = e.target.selectionStart; desenharRegras();
+      var nb = $('cadRegras').querySelector('[data-rgf="busca"]'); if (nb) { nb.focus(); nb.setSelectionRange(pos, pos); }
+    });
+    $('cadRegras').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.target.dataset.rgf !== 'txt') return;
+      e.preventDefault(); e.stopPropagation();
+      var bt = e.target.closest('.rg-form').querySelector('[data-rg="salvar"]'); if (bt) bt.click();
+    });
     $('vCad').addEventListener('change', function (e) {   // meta de economia: a subcategoria acompanha a categoria escolhida
       if (!e.target.matches('[data-ecocat]')) return;
       var s = e.target.parentNode.querySelector('[data-ecosub]'); if (s) s.innerHTML = ecoOpcoesSub(e.target.value, '');
