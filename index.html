@@ -6,6 +6,7 @@
 <title>Finanças (teste)</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#110e16">
+<script>try{if(localStorage.getItem("bd_tema")==="claro"){document.documentElement.setAttribute("data-tema","claro");document.querySelector('meta[name="theme-color"]').content="#f4f2f7";}}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -2374,7 +2375,7 @@ function olhosSenha(raiz) {
   .kpi svg { display:block; width:100%; height:34px; margin-top:6px; }
   .neg { color:var(--neg) !important; }
 
-  .faixa { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; margin-bottom:12px; }
+  .faixa { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin-bottom:12px; }
   @media (max-width:900px) { .faixa { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .faixa .v { font-size:16px; font-weight:bold; margin-top:4px; }
 
@@ -2420,6 +2421,60 @@ function olhosSenha(raiz) {
   #tip { position:fixed; pointer-events:none; background:#24252f; border:1px solid var(--linha); color:var(--texto);
          border-radius:8px; padding:7px 9px; font-size:12px; line-height:1.45; display:none; z-index:10; box-shadow:0 4px 14px #0008; max-width:240px; }
   #tip b { display:block; margin-bottom:2px; }
+  /* ===== faixa: no celular vira uma lista só ===== */
+  @media (max-width:520px) {
+    .faixa { display:block; background:var(--cartao); border:1px solid var(--linha); border-radius:16px; padding:2px 14px; box-shadow:0 1px 0 #ffffff08 inset, 0 6px 18px #0003; }
+    .faixa .card { display:flex; justify-content:space-between; align-items:center; gap:10px; background:none; border:0; border-radius:0; box-shadow:none; padding:11px 0; border-bottom:1px solid var(--linha); }
+    .faixa .card:last-child { border-bottom:0; }
+    .faixa .rot { font-size:13px; color:var(--texto2); }
+    .faixa .v { margin:0; font-size:15px; text-align:right; }
+    .faixa .card:last-child .v { font-size:13px !important; }
+    .kpi svg { height:24px; }
+    .faixa .rot { text-transform:none; letter-spacing:0; font-weight:normal; }
+  }
+  /* ===== rosca por categoria ===== */
+  .seg { display:none; gap:4px; background:var(--pagina); border:1px solid var(--linha); border-radius:10px; padding:3px; }
+  .seg button { border:0; background:none; color:var(--texto2); font-size:12px; padding:5px 10px; border-radius:7px; cursor:pointer; }
+  .seg button.on { background:var(--destaque); color:#fff; }
+  @media (max-width:520px) { .seg { display:flex; } #cardEntradas { display:none; } }
+  /* ===== metas com barra ===== */
+  .mt { padding:9px 0 10px; border-bottom:1px solid var(--linha); }
+  .mt:last-child { border-bottom:0; }
+  .mt-top, .mt-pe { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .mt-top { font-size:13px; margin-bottom:6px; }
+  .mt-top b { font-weight:bold; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mt-top span { font-size:12px; font-weight:bold; white-space:nowrap; }
+  .mt-barra { position:relative; height:10px; background:var(--linha); border-radius:5px; }
+  .mt-barra > div { height:100%; border-radius:5px; max-width:100%; }
+  .mt-barra i { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--texto); border-radius:1px; opacity:.75; }
+  .mt-pe { font-size:11px; color:var(--mudo); margin-top:5px; }
+  .mt-pe b { color:var(--texto2); font-weight:normal; }
+  .mt-leg { font-size:11px; color:var(--mudo); margin-top:8px; display:flex; align-items:center; gap:6px; }
+  .mt-leg i { display:inline-block; width:2px; height:12px; background:var(--texto); opacity:.75; }
+  /* ===== botão de tema ===== */
+  #btnTema { background:none; border:1px solid var(--linha); color:var(--texto2); border-radius:10px; width:40px; height:40px; cursor:pointer; padding:0; flex:0 0 auto; }
+  #btnTema svg { width:19px; height:19px; display:block; margin:auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  @media (max-width:560px) { #btnTema { display:none; } }
+  .menu .temaM { display:none; }
+  @media (max-width:560px) { .menu .temaM { display:flex; } }
+
+  /* ===== tema claro ===== */
+  html[data-tema="claro"] {
+    --pagina:#f4f2f7; --cartao:#ffffff; --linha:#e3dee9;
+    --texto:#1d1724; --texto2:#4d4556; --mudo:#7a7183; --destaque:#8a3fb0;
+    --neg:#c93d3d; --ok:#118a3a; --alerta:#a86b00;
+    color-scheme:light;
+  }
+  html[data-tema="claro"] .card { box-shadow:0 1px 2px #1d172410, 0 6px 18px #1d17240d; }
+  html[data-tema="claro"] .faixa { box-shadow:0 1px 2px #1d172410, 0 6px 18px #1d17240d; }
+  @media (max-width:520px) { html[data-tema="claro"] .faixa .card { box-shadow:none; } }
+  @media (min-width:521px) { html[data-tema="claro"] .faixa { box-shadow:none; } }
+  html[data-tema="claro"] #tip { background:#fff; box-shadow:0 4px 14px #1d172426; }
+  html[data-tema="claro"] input, html[data-tema="claro"] select, html[data-tema="claro"] textarea { color-scheme:light; }
+  html[data-tema="claro"] #fundoMenu { background:#1d172466; }
+  html[data-tema="claro"] .lc:hover, html[data-tema="claro"] .lc-w.aberto .lc { background:#f6f2fa; }
+  html[data-tema="claro"] #lcMenu { background:#fff; box-shadow:0 8px 24px #1d172426; }
+
   #tip i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; }
 
 
@@ -2698,6 +2753,7 @@ function olhosSenha(raiz) {
       <button type="button" data-a="importar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Importar extrato</span></button>
       <button type="button" data-a="cadastros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Cadastros</span></button>
   </nav>
+  <nav><button type="button" class="temaM" id="btnTemaM"><span id="icoTemaM"></span><span id="txtTemaM">Tema claro</span></button></nav>
   <div class="rodape">AdFinance · versão de teste: seus dados ficam no banco</div>
 </aside>
 <div id="fundoMenu"></div>
@@ -2710,6 +2766,7 @@ function olhosSenha(raiz) {
       <path fill="#f0ecec" d="M967 386L1370 610L967 852L558 613ZM555 632L956 866V1324L555 1094ZM979 866L1378 632V1093L977 1324Z"/>
     </svg></span>
   <div class="tit"><h1 id="tituloSec">Controle Financeiro</h1><div class="per"><span id="subtitulo">Carregando…</span> <span id="atualizando" style="display:none">· atualizando…</span></div></div>
+  <button type="button" id="btnTema" aria-label="Tema claro" title="Tema claro"></button>
   <button type="button" id="btnOlho" aria-pressed="false" aria-label="Esconder os valores" title="Esconder os valores"></button>
 </div>
 
@@ -2728,8 +2785,8 @@ function olhosSenha(raiz) {
         <div class="card prev"><h3><span id="tPrev">Previsão</span><span class="mini" id="faltam"></span></h3><div id="gPrev"></div></div>
         <div class="card"><h3><span id="tPend">Pendentes</span><button type="button" class="btn" id="verPend">ver na lista</button></h3><div id="gPend"></div></div>
         <div class="card"><h3>Análise mensal</h3><div id="gMensal"></div></div>
-        <div class="card"><h3>Gastos por categoria</h3><div id="gGastos"></div></div>
-        <div class="card"><h3>Entradas por categoria</h3><div id="gEntradas"></div></div>
+        <div class="card"><h3><span id="tGastos">Gastos por categoria</span><span class="seg" id="segCat"><button type="button" data-t="Saída" class="on">Saídas</button><button type="button" data-t="Entrada">Entradas</button></span></h3><div id="gGastos"></div></div>
+        <div class="card" id="cardEntradas"><h3>Entradas por categoria</h3><div id="gEntradas"></div></div>
         <div class="card"><h3><span>Maiores gastos</span><select id="filtroCat"></select></h3><div id="gMaiores"></div><div id="gMaioresDet"></div></div>
         <div class="card"><h3>Evolução do saldo</h3><div id="gSaldo"></div></div>
         <div class="card"><h3 id="tMetas">Metas de gasto</h3><div id="gMetas"></div></div>
@@ -3210,7 +3267,25 @@ var IMP = (function () {
   var CORES_TIPO = { 'Entrada':'var(--ent)', 'Saída':'var(--sai)', 'Economia':'var(--eco)', 'Cartão':'var(--ct)', 'Resgate':'var(--eco)' };
   // mesma paleta do Dashboard da planilha (validada para modo escuro e daltonismo)
   var SERIES = ['#3987e5','#d95926','#199e70','#c98500','#d55181','#0ca30c','#9085e9','#e66767'];
-  var C = { linha:'#2a2b35', zero:'#3a3b47', mudo:'#8b8a85', texto:'#f0efec', texto2:'#c3c2b7', outras:'#6b6a66', cartao:'#1a1b23' };
+  var C_ESCURO = { linha:'#2a2b35', zero:'#3a3b47', mudo:'#8b8a85', texto:'#f0efec', texto2:'#c3c2b7', outras:'#6b6a66', cartao:'#1a1b23' };
+  var C_CLARO = { linha:'#ebe7f0', zero:'#cfc8d8', mudo:'#7a7183', texto:'#1d1724', texto2:'#4d4556', outras:'#a59cae', cartao:'#ffffff' };
+  var C = document.documentElement.getAttribute('data-tema') === 'claro' ? C_CLARO : C_ESCURO;
+  var SOL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  var LUA_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  function pintarTema() {
+    var claro = document.documentElement.getAttribute('data-tema') === 'claro', b = $('btnTema');
+    C = claro ? C_CLARO : C_ESCURO;
+    var mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.content = claro ? '#f4f2f7' : '#110e16';
+    if ($('txtTemaM')) { $('txtTemaM').textContent = claro ? 'Tema escuro' : 'Tema claro'; $('icoTemaM').innerHTML = claro ? LUA_SVG : SOL_SVG; }
+    if (!b) return;
+    b.innerHTML = claro ? LUA_SVG : SOL_SVG; b.title = claro ? 'Tema escuro' : 'Tema claro'; b.setAttribute('aria-label', b.title);
+  }
+  function alternarTema() {
+    var claro = document.documentElement.getAttribute('data-tema') !== 'claro';
+    if (claro) document.documentElement.setAttribute('data-tema', 'claro'); else document.documentElement.removeAttribute('data-tema');
+    try { localStorage.setItem('bd_tema', claro ? 'claro' : 'escuro'); } catch (e) {}
+    pintarTema(); if (typeof desenharPainel === 'function') desenharPainel();
+  }
   var brl = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
   var brlC = new Intl.NumberFormat('pt-BR', { notation:'compact', maximumFractionDigits:1 });
   function R(n) { return OCULTO ? MASCARA : brl.format(n || 0); }
@@ -3377,6 +3452,7 @@ var IMP = (function () {
     var mapa = {}; ord.forEach(function (c, i) { mapa[c.cat] = i < 7 ? SERIES[i] : null; });
     return mapa;
   }
+  var catVer = 'Saída';
   function gDonut(el, lista, tIco) {
     var cores = coresFixas(lista), itens = [], outras = 0;
     lista.forEach(function (c) {
@@ -3496,17 +3572,23 @@ var IMP = (function () {
     var i = mesRef();
     $('tMetas').textContent = 'Metas de gasto — ' + MESES_NOME[i];
     if (!P.metas.length) { $('gMetas').innerHTML = '<div class="vazio">Nenhuma meta ainda. Defina em Cadastros → Metas de gasto.</div>'; return; }
+    // mês atual: marca "hoje" na barra (onde o gasto deveria estar se fosse no ritmo certo)
+    var hj = new Date(), atual = P.ano === hj.getFullYear() && i === hj.getMonth();
+    var diasMes = new Date(P.ano, i + 1, 0).getDate(), dia = hj.getDate(), fr = atual ? dia / diasMes : 0, resta = diasMes - dia + 1;
     var lin = P.metas.map(function (m) { return { cat:m.cat, meta:m.meta, g:m.m[i], p:m.m[i] / m.meta }; })
       .sort(function (a, b) { return b.p - a.p; });
-    $('gMetas').innerHTML = '<table class="metas"><tr><th>Categoria</th><th class="n">Meta</th><th class="n">Gasto</th><th>Situação</th><th></th></tr>' +
-      lin.map(function (l) {
-        var nivel = l.p > 1 ? 2 : l.p >= P.alerta ? 1 : 0;
-        var cls = ['sit-ok', 'sit-at', 'sit-ac'][nivel], txt = ['🟢 Dentro', '🟡 Atenção', '🔴 Acima'][nivel];
-        var cor = ['var(--ok)', 'var(--alerta)', 'var(--neg)'][nivel];
-        return '<tr><td>' + esc(l.cat) + '</td><td class="n">' + R(l.meta) + '</td><td class="n">' + R(l.g) + '</td>' +
-               '<td class="' + cls + '">' + txt + ' ' + Math.round(l.p * 100) + '%</td>' +
-               '<td><div class="barra"><div style="width:' + Math.min(100, l.p * 100) + '%;background:' + cor + '"></div></div></td></tr>';
-      }).join('') + '</table>';
+    $('gMetas').innerHTML = lin.map(function (l) {
+      var nivel = l.p > 1 ? 2 : l.p >= P.alerta ? 1 : 0;
+      var cls = ['sit-ok', 'sit-at', 'sit-ac'][nivel], bol = ['🟢', '🟡', '🔴'][nivel];
+      var cor = ['var(--ok)', 'var(--alerta)', 'var(--neg)'][nivel], falta = l.meta - l.g;
+      var dir = falta >= 0
+        ? 'faltam <b>' + R(falta) + '</b>' + (atual && falta > 0 ? ' · ' + R(falta / resta) + '/dia' : '')
+        : '<span class="sit-ac">passou ' + R(-falta) + '</span>';
+      return '<div class="mt"><div class="mt-top"><b>' + icoHtml('Saída', l.cat) + esc(l.cat) + '</b><span class="' + cls + '">' + bol + ' ' + Math.round(l.p * 100) + '%</span></div>' +
+             '<div class="mt-barra"><div style="width:' + Math.min(100, l.p * 100).toFixed(1) + '%;background:' + cor + '"></div>' +
+             (atual ? '<i style="left:calc(' + (fr * 100).toFixed(1) + '% - 1px)" title="hoje"></i>' : '') + '</div>' +
+             '<div class="mt-pe"><span><b>' + R(l.g) + '</b> de ' + R(l.meta) + '</span><span>' + dir + '</span></div></div>';
+    }).join('') + (atual ? '<div class="mt-leg"><i></i>risquinho = hoje (dia ' + dia + ' de ' + diasMes + '). Barra passando dele = gastando mais rápido que o ritmo.</div>' : '');
   }
 
   function gCaixinhas() {
@@ -3572,12 +3654,15 @@ var IMP = (function () {
     P.metas.forEach(function (m) { var p = m.m[ref] / m.meta; if (p > 1) est++; else if (p >= P.alerta) perto++; });
     var alerta = !P.metas.length ? 'Defina metas em Cadastros' : est ? '🔴 ' + est + ' acima da meta' + (perto ? ' · 🟡 ' + perto + ' perto' : '') :
                  perto ? '🟡 ' + perto + ' perto do limite' : '🟢 Dentro das metas';
-    var fx = [['Saldo do período', a.sm], ['Fatura do cartão', a.fat], ['Resgates da caixinha', a.r], ['Previsto (acumulado)', a.pa]];
+    var fx = [['Saldo do período', a.sm], ['Fatura do cartão', a.fat], ['Resgates da caixinha', a.r]];
     $('faixa').innerHTML = fx.map(function (f) {
       return '<div class="card"><div class="rot">' + f[0] + '</div><div class="v' + (f[1] < 0 ? ' neg' : '') + '">' + R(f[1]) + '</div></div>';
-    }).join('') + '<div class="card"><div class="rot">Alerta de metas · ' + MESES[ref] + '</div><div class="v" style="font-size:13px">' + alerta + '</div></div>';
+    }).join('') + '<div class="card"><div class="rot">Metas · ' + MESES[ref] + '</div><div class="v" style="font-size:13px">' + alerta + '</div></div>';
     gResumo(a, ref, alerta, est, perto);
-    gPrev(); gPend(); gMensal(); gDonut($('gGastos'), P.catS, 'Saída'); gDonut($('gEntradas'), P.catE, 'Entrada'); gMaiores(); gSaldo(); gMetas(); gCaixinhas();
+    gPrev(); gPend(); gMensal(); var tCat = matchMedia('(max-width:520px)').matches ? catVer : 'Saída';
+    $('tGastos').textContent = tCat === 'Entrada' ? 'Entradas por categoria' : 'Gastos por categoria';
+    [].forEach.call($('segCat').children, function (b) { b.classList.toggle('on', b.dataset.t === tCat); });
+    gDonut($('gGastos'), tCat === 'Entrada' ? P.catE : P.catS, tCat); gDonut($('gEntradas'), P.catE, 'Entrada'); gMaiores(); gSaldo(); gMetas(); gCaixinhas();
   }
 
   function atualizarSubtitulo() {
@@ -5215,6 +5300,8 @@ var IMP = (function () {
     });
     olhosSenha($('impSenhaBox'));
     pintarOlho(); $('btnOlho').addEventListener('click', alternarOcultar);
+    pintarTema(); $('btnTema').addEventListener('click', alternarTema); $('btnTemaM').addEventListener('click', alternarTema);
+    $('segCat').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; catVer = b.dataset.t; desenharPainel(); });
     $('impAbrirPdf').addEventListener('click', function () { abrirPdf($('impSenha').value); });
     $('impSenha').addEventListener('keydown', function (e) { if (e.key === 'Enter') abrirPdf($('impSenha').value); });
     $('impModo').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) setModoImp(b.dataset.m); });
