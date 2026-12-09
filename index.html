@@ -868,6 +868,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return out;
   }
 
+  var GASTO_UNICO = 300;   // saídas não fixas acima disto não entram no ritmo de gasto por dia
   function previsao(porMes, ano, meses) {
     var hoje = new Date();
     if (hoje.getFullYear() !== ano) return null;
@@ -876,7 +877,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     var dia = hoje.getDate(), diasMes = new Date(ano, i + 1, 0).getDate(), faltam = diasMes - dia;
     var real = [], pend = [], d;
     for (d = 0; d < diasMes; d++) { real.push(0); pend.push(0); }
-    var o = { ent: 0, entPend: 0, sai: 0, saiPend: 0, eco: 0, ecoPend: 0, varReal: 0 };
+    var o = { ent: 0, entPend: 0, sai: 0, saiPend: 0, eco: 0, ecoPend: 0, varReal: 0, unicos: 0 };
     lst.forEach(function (r) {
       var v = N(r.valor); if (!v) return;
       var dd = Number(r.data.slice(8, 10)) || dia, sinal = r.tipo === 'Entrada' ? 1 : -1;
@@ -886,11 +887,14 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       } else {
         real[Math.min(dd, diasMes) - 1] += sinal * v;
         if (r.tipo === 'Entrada') o.ent += v; else if (r.tipo === 'Saída') o.sai += v; else o.eco += v;
-        if (r.tipo === 'Saída' && !r.fixo && !/fatura/i.test(r.subcategoria) && dd <= dia) o.varReal += v;
+        if (r.tipo === 'Saída' && !r.fixo && !/fatura/i.test(r.subcategoria) && dd <= dia) {
+          if (v > GASTO_UNICO) o.unicos += v; else o.varReal += v;   // gasto único grande: conta no saldo, mas não vira ritmo diário
+        }
       }
     });
     o.fatAberta = meses && meses[i] ? meses[i].fa || 0 : 0;
     if (o.fatAberta) pend[Math.min(dia + 1, diasMes) - 1] -= o.fatAberta;
+    o.gastoUnico = GASTO_UNICO;
     o.porDia = o.varReal / Math.max(dia, 1);
     o.proj = o.porDia * faltam;
     o.semProj = o.ent + o.entPend - o.sai - o.saiPend - o.fatAberta - o.eco - o.ecoPend;
@@ -4067,7 +4071,8 @@ var IMP = (function () {
                      .concat(pv.fatAberta ? [['Fatura do cartão (ainda não lançada)', -pv.fatAberta]] : []).concat([
                      ['Economia (guardada + a guardar)', -(pv.eco + pv.ecoPend)], ['Gasto variável previsto (' + pv.faltam + ' dias × ' + R(pv.porDia) + ')', -pv.proj]])
           .map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + R(r[1]) + '</td></tr>'; }).join('') +
-        '<tr class="t"><td>Saldo previsto</td><td class="' + (pv.saldo < 0 ? 'neg' : '') + '">' + R(pv.saldo) + '</td></tr></table>';
+        '<tr class="t"><td>Saldo previsto</td><td class="' + (pv.saldo < 0 ? 'neg' : '') + '">' + R(pv.saldo) + '</td></tr></table>' +
+        (pv.unicos > 0 ? '<div class="mini" style="margin-top:6px">Gastos únicos acima de ' + R(pv.gastoUnico) + ' (' + R(pv.unicos) + ' neste mês) já estão nas saídas pagas, mas não entram no ritmo por dia.</div>' : '');
       gPrevFig(pv);
     } else if (i < P.mesAtual || (pv === null && i <= P.mesAtual)) {
       $('tPrev').textContent = 'Resultado de ' + MESES_NOME[i]; $('faltam').textContent = 'mês fechado';
@@ -4091,7 +4096,7 @@ var IMP = (function () {
     for (var v = lo; v <= hi + 1e-9; v += es.passo)
       svg += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + (Math.abs(v) < 1e-9 ? C.zero : C.linha) + '"/>' +
              '<text x="' + (L - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end" font-size="10" fill="' + C.mudo + '">' + RC(v) + '</text>';
-    [1, Math.round(n / 3), pv.dia, n].filter(function (d, k, a) { return a.indexOf(d) === k; }).forEach(function (d) {
+    [1, Math.round(n / 3), pv.dia, n].filter(function (d, k, a) { return a.indexOf(d) === k && (d === pv.dia || Math.abs(d - pv.dia) > 3); }).forEach(function (d) {
       svg += '<text x="' + x(d) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="10" fill="' + (d === pv.dia ? C.texto : C.mudo) + '">' + d + mm + '</text>';
     });
     var cam = function (a, b) { var s2 = ''; for (var d = a; d <= b; d++) s2 += (d === a ? 'M' : 'L') + x(d).toFixed(1) + ',' + y(ser[d - 1]).toFixed(1); return s2; };
