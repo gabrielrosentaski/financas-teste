@@ -2982,6 +2982,29 @@ function olhosSenha(raiz) {
   html[data-tema="claro"] #tip { box-shadow:0 10px 30px #1d172426; }
 
   /* movimento reduzido */
+  #barraInf { display:none; }
+  @media (max-width:899px) {
+    #barraInf { display:grid; grid-template-columns:repeat(5,1fr); align-items:end; position:fixed; left:0; right:0; bottom:0; z-index:30;
+      padding:6px 6px calc(6px + env(safe-area-inset-bottom)); background:color-mix(in srgb, var(--cartao) 92%, transparent);
+      -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px); border-top:1px solid var(--linha); box-shadow:0 -6px 20px #0000002e; }
+    #barraInf button { position:relative; display:flex; flex-direction:column; align-items:center; gap:3px; border:0; background:none; color:var(--mudo);
+      font:inherit; font-size:11px; font-weight:600; padding:6px 0 2px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    #barraInf button svg { width:23px; height:23px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+    #barraInf button.on { color:var(--destaque); }
+    html[data-tema="claro"] #barraInf button.on { color:var(--marca2); }
+    #barraInf .bi-centro { color:var(--texto2); }
+    #barraInf .bi-centro i { display:flex; align-items:center; justify-content:center; width:56px; height:56px; margin-top:-30px; border-radius:50%;
+      background:linear-gradient(160deg, var(--destaque), var(--marca)); color:#fff; box-shadow:0 8px 20px #4f1a6380, 0 0 0 5px var(--pagina); }
+    #barraInf .bi-centro i svg { width:26px; height:26px; stroke-width:2.4; }
+    #barraInf .bi-centro.on { color:var(--destaque); }
+    #barraInf .bi-badge { position:absolute; top:0; left:calc(50% + 4px); min-width:18px; height:18px; padding:0 5px; border-radius:9px;
+      background:var(--sai); color:#fff; font-size:11px; line-height:18px; text-align:center; box-shadow:0 0 0 2px var(--cartao); }
+    #barraInf button:active svg { transform:scale(.92); }
+    .conteudo { padding-bottom:calc(76px + env(safe-area-inset-bottom)); }
+    #btnMenu { display:none !important; }
+    body[data-aba="lista"] #lcNovo { display:none !important; }
+    #avisoAtualizar { bottom:calc(84px + env(safe-area-inset-bottom)); }
+  }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
@@ -3016,6 +3039,13 @@ function olhosSenha(raiz) {
   <div class="rodape">AdFinance · versão de teste: seus dados ficam no banco</div>
 </aside>
 <div id="fundoMenu"></div>
+<nav id="barraInf" aria-label="Navegação principal">
+  <button type="button" data-a="resumo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Início</span></button>
+  <button type="button" data-a="lista" data-f=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Lançamentos</span></button>
+  <button type="button" data-a="lancar" class="bi-centro" aria-label="Novo lançamento"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></i><span>Lançar</span></button>
+  <button type="button" data-a="lista" data-f="Pendente"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><b class="bi-badge" id="biPend" hidden></b><span>Pendentes</span></button>
+  <button type="button" id="biMais"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mais</span></button>
+</nav>
 <div class="conteudo">
 <div class="topo">
   <button type="button" id="btnMenu" aria-label="Abrir menu" aria-controls="menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -3627,6 +3657,9 @@ var IMP = (function () {
       b.classList.toggle('on', on); if (on) alvo = b;
     });
     if (a === 'lista' && !alvo) document.querySelector('#abas button[data-a="lista"]').classList.add('on');
+    document.querySelectorAll('#barraInf button[data-a]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.a === a && (a !== 'lista' || b.dataset.f === filtroL || (b.dataset.f === '' && filtroL !== 'Pendente')));
+    });
     alvo = document.querySelector('#abas button.on');
     $('tituloSec').textContent = alvo ? alvo.textContent : 'Controle Financeiro';
   }
@@ -3889,6 +3922,7 @@ var IMP = (function () {
     var i = mesRef(), lista = (P.pend || []).filter(function (x) { return x.mes === i; })
       .sort(function (a, b) { return a.data < b.data ? -1 : 1; });
     $('tPend').textContent = 'Pendentes — ' + MESES_NOME[i];
+    var bdg = $('biPend'); if (bdg) { bdg.hidden = !lista.length; bdg.textContent = lista.length > 99 ? '99+' : lista.length; }
     if (!lista.length) { $('gPend').innerHTML = '<div class="vazio">Nada pendente neste mês. 🎉</div>'; return; }
     var aPagar = soma(lista.filter(function (x) { return x.tipo !== 'Entrada'; }).map(function (x) { return x.valor; }));
     var aRec = soma(lista.filter(function (x) { return x.tipo === 'Entrada'; }).map(function (x) { return x.valor; }));
@@ -5596,6 +5630,17 @@ var IMP = (function () {
       setAba(b.dataset.a);
     });
     $('btnMenu').addEventListener('click', function () { document.body.classList.add('menu-aberto'); });
+    $('barraInf').addEventListener('click', function (e) {   // menu de baixo do celular: mesmas ações do menu lateral
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.id === 'biMais') return document.body.classList.add('menu-aberto');
+      if (b.dataset.f !== undefined) {
+        if (b.dataset.f === 'Pendente') periodo = mesRef();
+        filtroL = b.dataset.f;
+        document.querySelectorAll('#filtrosL button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === filtroL); });
+        if (document.body.getAttribute('data-aba') === 'lista' && LISTA) desenharLista();
+      }
+      setAba(b.dataset.a); scrollTo(0, 0);
+    });
     $('fundoMenu').addEventListener('click', function () { document.body.classList.remove('menu-aberto'); });
     addEventListener('keydown', function (e) { if (e.key === 'Escape') document.body.classList.remove('menu-aberto'); });
     $('periodos').addEventListener('click', function (e) {
