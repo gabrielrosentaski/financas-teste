@@ -854,6 +854,20 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       MESES.forEach(function (_, i) { o.m[i] += parcela(ct, ano, i); });
       o.prox += parcela(ct, ano + 1, 0);
     });
+    // faturas mês a mês do ano e do ano que vem (24 meses), com as compras que caem em cada uma
+    p.fatFut = [];
+    for (var fk = 0; fk < 24; fk++) {
+      var fa_ = ano + Math.floor(fk / 12), fm_ = fk % 12, fo = { a: fa_, m: fm_, tot: 0, por: {}, itens: [] };
+      cts.forEach(function (ct) {
+        var v = parcela(ct, fa_, fm_); if (!(Math.abs(v) > 0.004)) return;
+        var f = String(ct.primeira_fatura), nm = String(ct.cartao || 'Cartão');
+        fo.tot += v; fo.por[nm] = r2((fo.por[nm] || 0) + v);
+        fo.itens.push({ d: String(ct.descricao || ct.categoria || 'Compra'), c: nm, cat: ct.categoria, data: ct.data, v: r2(v),
+                        k: (fa_ - anoDe(f)) * 12 + fm_ - mesDe(f) + 1, n: Math.max(1, parseInt(ct.parcelas, 10) || 1) });
+      });
+      fo.tot = r2(fo.tot); fo.itens.sort(function (x, y) { return y.v - x.v; });
+      p.fatFut.push(fo);
+    }
     p.cxObj = aj.cxObj || {};
     p.cxZero = (aj.cxZero || {})[ano] || null;
     try { p.metaEco = metaEcoPainel(aj, porMes); } catch (e) { p.metaEco = null; }
@@ -3093,6 +3107,27 @@ function olhosSenha(raiz) {
     body[data-aba="lancar"] #valor:focus { outline:none; }
   }
   .rs-fat h3 .btn { flex:0 0 auto; }
+  .ff { margin-top:12px; padding-top:12px; border-top:1px solid var(--linha); }
+  .ff-tit { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; font-weight:600; margin-bottom:8px; }
+  .ff-bars { display:flex; gap:6px; overflow-x:auto; padding:2px 2px 6px; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .ff-bars::-webkit-scrollbar { display:none; }
+  .ff-bars button { flex:0 0 auto; min-width:52px; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:4px; height:118px;
+    padding:6px 4px; border-radius:12px; border:1px solid var(--linha); background:var(--pagina); color:var(--texto2); font:inherit; cursor:pointer; }
+  .ff-bars button i { display:block; width:18px; border-radius:5px 5px 2px 2px; background:color-mix(in srgb, var(--ct) 45%, transparent); }
+  .ff-bars button small { font-size:10.5px; white-space:nowrap; }
+  .ff-bars button span { font-size:12px; font-weight:600; line-height:1.1; text-align:center; }
+  .ff-bars button em { display:block; font-style:normal; font-size:9.5px; font-weight:500; color:var(--mudo); }
+  .ff-bars button.on { border-color:var(--ct); background:color-mix(in srgb, var(--ct) 14%, transparent); color:var(--texto); }
+  .ff-bars button.on i { background:var(--ct); }
+  .ff-det { margin-top:8px; }
+  .ff-cab { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
+  .ff-cab > b { font-size:17px; white-space:nowrap; }
+  .ff-it { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:7px 0; border-top:1px solid var(--linha); font-size:13px; }
+  .ff-it > span { display:flex; align-items:center; gap:8px; min-width:0; }
+  .ff-it > span > span { min-width:0; } .ff-it > span > span > b { display:block; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ff-it small { display:block; font-size:11px; color:var(--texto2); }
+  .ff-it > b { white-space:nowrap; } .ff-it > b.ok { color:var(--ok); }
+  .ff-mais { width:100%; margin-top:6px; }
   .rs-fatbar { margin:8px 0 6px; } .rs-fatbar > div { background:var(--ct); }
   .rs-fatst { display:flex; justify-content:space-between; gap:8px; font-size:12.5px; color:var(--texto2); margin-bottom:4px; }
   .rs-fatst b { color:var(--texto); } .rs-fatst b.ok, .cx-obj b.ok { color:var(--ok); }
@@ -4467,7 +4502,7 @@ var IMP = (function () {
   function cardFatura(i) {
     var M = P.meses, m = M[i], cts = (P.fatCt || []).filter(function (c) { return c.m[i] > 0.004; });
     var prox = i < 11 ? M[i + 1].fat : soma((P.fatCt || []).map(function (c) { return c.prox; }));
-    if (!(m.fat > 0.004) && !(prox > 0.004)) return '';
+    if (!(m.fat > 0.004) && !(prox > 0.004) && !(P.fatFut && ffMeses(i).length)) return '';
     var lanc = Math.max(0, m.fat - m.fa), pc = m.fat > 0 ? Math.min(1, lanc / m.fat) : 0;
     return '<div class="card rs-fat"><h3><span>Fatura do cartão<br><span class="mini">vence em ' + MESES_NOME[i].toLowerCase() + '</span></span>' +
       '<button type="button" class="btn" data-ir-ct="1">Ver compras ›</button></h3>' +
@@ -4476,7 +4511,53 @@ var IMP = (function () {
         '<div class="rs-fatst"><span>' + (m.fa > 0.004 ? 'Ainda não lançada <b>' + R(m.fa) + '</b>' : '<b class="ok">✓ Já lançada nas saídas</b>') + '</span>' +
         (lanc > 0.004 && m.fa > 0.004 ? '<span>Lançado <b>' + R(lanc) + '</b></span>' : '') + '</div>' : '') +
       (cts.length > 1 ? cts.map(function (c) { return '<div class="rs-cat"><span>💳 ' + esc(c.nome) + '</span><b>' + R(c.m[i]) + '</b></div>'; }).join('') : '') +
-      '<div class="rs-g6det"><span>Próxima fatura · ' + (i < 11 ? MESES[i + 1] : 'Jan') + '</span><b>' + R(prox) + '</b></div></div>';
+      (P.fatFut ? proxFaturas(i) : '<div class="rs-g6det"><span>Próxima fatura · ' + (i < 11 ? MESES[i + 1] : 'Jan') + '</span><b>' + R(prox) + '</b></div>') + '</div>';
+  }
+  // próximas faturas (como no app do banco): uma barrinha por mês, toca para ver as compras daquela fatura
+  var ffSel = null, ffTodas = false;
+  function ffMeses(i) {
+    var F = P.fatFut || [], ult = -1, k;
+    for (k = i + 1; k < F.length && k <= i + 12; k++) if (Math.abs(F[k].tot) > 0.004) ult = k;
+    if (ult < 0) return [];
+    var out = []; for (k = i + 1; k <= Math.max(ult, Math.min(i + 3, F.length - 1)); k++) out.push(k);
+    return out;
+  }
+  function valCurto(v) {
+    if (OCULTO) return '•••';
+    var a = Math.abs(v);
+    return a >= 1000 ? (v / 1000).toFixed(a >= 10000 ? 0 : 1).replace('.', ',').replace(/,0$/, '') + ' mil' : Math.round(v).toString();
+  }
+  function proxFaturas(i) {
+    var F = P.fatFut, ks = ffMeses(i);
+    if (!ks.length) return '<div class="rs-g6det"><span>Próximas faturas</span><b>nada parcelado pela frente</b></div>';
+    if (ffSel === null || ks.indexOf(ffSel) < 0) { ffSel = ks[0]; ffTodas = false; }
+    var mx = Math.max.apply(null, ks.map(function (k) { return F[k].tot; }).concat([0.01]));
+    var resto = ks.reduce(function (s, k) { return s + Math.max(0, F[k].tot); }, 0);
+    var h = '<div class="ff" data-ff-i="' + i + '"><div class="ff-tit"><span>Próximas faturas</span><span class="mini">já comprometido ' + R(resto) + '</span></div>' +
+      '<div class="ff-bars">' + ks.map(function (k) {
+        var f = F[k], novoAno = f.m === 0 || k === ks[0] && f.a !== F[i].a;
+        return '<button type="button" class="' + (k === ffSel ? 'on' : '') + '" data-ffm="' + k + '" aria-label="Fatura de ' + MESES_NOME[f.m] + ' de ' + f.a + ': ' + R(f.tot) + '">' +
+          '<small>' + valCurto(f.tot) + '</small><i style="height:' + Math.max(3, Math.round(Math.max(0, f.tot) / mx * 64)) + 'px"></i>' +
+          '<span>' + MESES[f.m] + (novoAno ? '<em>' + f.a + '</em>' : '') + '</span></button>';
+      }).join('') + '</div>' + ffDetalhe(ffSel) + '</div>';
+    return h;
+  }
+  function ffDetalhe(k) {
+    var f = P.fatFut[k], nomes = Object.keys(f.por), lim = ffTodas ? f.itens.length : 5;
+    var h = '<div class="ff-det"><div class="ff-cab"><span>Fatura de ' + MESES_NOME[f.m].toLowerCase() + ' de ' + f.a +
+      '<br><span class="mini">' + f.itens.length + ' compra' + (f.itens.length === 1 ? '' : 's') + ' no cartão</span></span><b>' + R(f.tot) + '</b></div>';
+    if (nomes.length > 1) h += nomes.map(function (n) { return '<div class="rs-cat"><span>💳 ' + esc(n) + '</span><b>' + R(f.por[n]) + '</b></div>'; }).join('');
+    h += f.itens.slice(0, lim).map(function (x) {
+      var meta = [x.n > 1 ? 'parcela ' + x.k + ' de ' + x.n : 'à vista', x.n > 1 && x.k === x.n ? 'última' : '', nomes.length > 1 ? x.c : ''].filter(String).join(' · ');
+      return '<div class="ff-it"><span>' + icoHtml('Saída', x.cat) + '<span><b>' + esc(x.d) + '</b><small>' + esc(meta) + '</small></span></span><b' + (x.v < 0 ? ' class="ok"' : '') + '>' + R(x.v) + '</b></div>';
+    }).join('');
+    if (f.itens.length > 5) h += '<button type="button" class="btn ff-mais" data-ff-todas="1">' + (ffTodas ? 'mostrar menos' : 'ver todas (' + f.itens.length + ')') + '</button>';
+    return h + '</div>';
+  }
+  function ffRedesenhar(el) {
+    var box = el.closest('.ff'); if (!box) return;
+    var tmp = document.createElement('div'); tmp.innerHTML = proxFaturas(+box.dataset.ffI);
+    box.replaceWith(tmp.firstChild);
   }
   // entradas x saídas dos últimos 6 meses (até o mês escolhido)
   function grafico6(i) {
@@ -5865,6 +5946,8 @@ var IMP = (function () {
     $('vResumo').addEventListener('click', function (e) {
       var at = e.target.closest('[data-atalho]'); if (at) { if (editRef) sairEdicao(); setAba('lancar'); setTipo(at.dataset.atalho); scrollTo(0, 0); return; }
       var ir = e.target.closest('[data-ir]'); if (ir) return setAba(ir.dataset.ir);
+      var ffb = e.target.closest('[data-ffm]'); if (ffb) { ffSel = +ffb.dataset.ffm; ffTodas = false; return ffRedesenhar(ffb); }
+      var fft = e.target.closest('[data-ff-todas]'); if (fft) { ffTodas = !ffTodas; return ffRedesenhar(fft); }
       if (e.target.closest('[data-ir-ct]')) { filtroL = 'Cartão'; document.querySelectorAll('#filtrosL button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === filtroL); }); return setAba('lista'); }
       if (e.target.id === 'rsCompleto') return setAba('painel');
       if (e.target.id === 'rsVerPend') return $('verPend').click();
