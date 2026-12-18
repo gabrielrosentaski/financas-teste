@@ -3047,6 +3047,35 @@ function olhosSenha(raiz) {
   #puxar.pronto svg { transform:rotate(180deg); transition:transform .15s; }
   #puxar.girando svg { animation:girar .8s linear infinite; }
   @keyframes girar { to { transform:rotate(360deg); } }
+  /* ===== rodada 3 ===== */
+  #rsOla { display:none; } body[data-aba="resumo"] #rsOla { display:block; margin-bottom:12px; }
+  .rs-hero { background:linear-gradient(145deg, var(--marca2) 0%, var(--marca) 60%, #2c0d38 100%) !important; border-color:transparent !important; color:#fff;
+             box-shadow:0 14px 34px #4f1a6359 !important; position:relative; overflow:hidden; }
+  .rs-hero::after { content:''; position:absolute; right:-60px; top:-60px; width:200px; height:200px; border-radius:50%; background:radial-gradient(#ffffff22, transparent 70%); pointer-events:none; }
+  .rs-hero h3, .rs-hero .rs-big, .rs-hero .rs-conta b { color:#fff !important; }
+  .rs-hero .mini, .rs-hero h3 .mini, .rs-hero .rs-conta { color:#ffffffb3 !important; }
+  .rs-hero .rs-conta { border-top-color:#ffffff26 !important; }
+  .rs-hero .comp.bom { color:#8ff0a4 !important; } .rs-hero .comp.ruim { color:#ffb0b0 !important; }
+  .rs-hero .rs-tres div { background:#ffffff14 !important; border-color:#ffffff1f !important; }
+  .rs-hero .rs-tres b { color:#fff; }
+  .rs-atalhos { grid-column:1 / -1; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:2px 0 4px; }
+  .rs-atalhos button { display:flex; flex-direction:column; align-items:center; gap:6px; border:0; background:none; color:var(--texto2); font:inherit; font-size:12px; font-weight:600; cursor:pointer; padding:4px 0; }
+  .rs-atalhos i { width:52px; height:52px; border-radius:18px; display:flex; align-items:center; justify-content:center; background:var(--cartao); border:1px solid var(--linha); color:var(--destaque); }
+  .rs-atalhos button:nth-child(1) i { color:var(--sai); } .rs-atalhos button:nth-child(2) i { color:var(--ent); }
+  .rs-atalhos button:nth-child(3) i { color:var(--eco); } .rs-atalhos button:nth-child(4) i { color:var(--ct); }
+  .rs-atalhos svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .rs-atalhos button:active i { transform:scale(.94); }
+  .prazo { display:inline-block; font-size:10.5px; font-weight:700; padding:1px 7px; border-radius:8px; margin-right:6px; background:color-mix(in srgb, var(--mudo) 18%, transparent); color:var(--texto2); }
+  .prazo.logo { background:color-mix(in srgb, var(--alerta) 20%, transparent); color:var(--alerta); }
+  .prazo.venc { background:color-mix(in srgb, var(--neg) 20%, transparent); color:var(--neg); }
+  .rs-config { display:flex !important; align-items:center; justify-content:space-between; gap:12px; }
+  .rs-config b { display:block; font-size:15px; } .rs-config .mini { display:block; margin-top:2px; }
+  .rs-config .btn { flex:0 0 auto; }
+  @media (max-width:899px) {
+    body[data-aba="lancar"] label[for="valor"] { text-align:center; display:block; }
+    body[data-aba="lancar"] #valor { font-size:42px !important; text-align:center; border:0; background:transparent; box-shadow:none; padding:6px 0 10px; letter-spacing:-.03em; }
+    body[data-aba="lancar"] #valor:focus { outline:none; }
+  }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
 </head>
@@ -3105,6 +3134,7 @@ function olhosSenha(raiz) {
 <div class="grade">
   <!-- ===================== PAINEL ===================== -->
   <div class="principal">
+    <div id="rsOla"></div>
     <div class="periodos" id="periodos"></div>
     <!-- ===================== RESUMO ===================== -->
     <div id="vResumo"><div class="carregando">Carregando o resumo…</div></div>
@@ -4022,6 +4052,11 @@ var IMP = (function () {
   // ---------------- lista de lançamentos ----------------
   function dataBR(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) : '—'; }
   function ehResg(x) { return x.tipo === 'Entrada' && x.cat === RESG; }
+  function prazoChip(iso) {
+    var a = new Date(hojeLocal() + 'T12:00:00'), b = new Date(iso + 'T12:00:00'), d = Math.round((b - a) / 864e5);
+    var t = d < 0 ? 'venceu há ' + (-d) + ' dia' + (d < -1 ? 's' : '') : d === 0 ? 'vence hoje' : d === 1 ? 'vence amanhã' : 'em ' + d + ' dias';
+    return '<span class="prazo ' + (d < 0 ? 'venc' : d <= 2 ? 'logo' : '') + '">' + t + '</span>';
+  }
   function linhaItem(x, id, soPagar) {
     var resg = ehResg(x), menos = resg && filtroL === 'Economia' && id.charAt(0) === 'l';
     var titulo = x.tipo === 'Cartão' ? (x.desc || x.cat) : resg ? (x.sub || 'Caixinha não informada') + ' · resgate' : x.cat + (x.sub ? ' / ' + x.sub : '');
@@ -4029,6 +4064,7 @@ var IMP = (function () {
       ? esc(x.cat) + (x.sub ? ' / ' + esc(x.sub) : '') + ' · ' + esc(x.cartao) + (x.parcelas > 1 ? ' · ' + x.parcelas + 'x de ' + R(x.valor / x.parcelas) : ' · à vista')
       : (resg ? RESG : x.tipo) + (x.forma ? ' · ' + esc(x.forma) : '') + ' · ' + (x.status === 'Pendente' ? '<b>Pendente</b>' : esc(x.status)) + (x.fixo ? ' · fixo' : '');
     var acoes = '';
+    if (x.status === 'Pendente') meta = prazoChip(x.data) + meta.replace(' · <b>Pendente</b>', '');
     if (x.status === 'Pendente') acoes += '<button type="button" class="btn forte" data-acao="pago" data-id="' + id + '">' + (x.tipo === 'Entrada' ? 'Recebi' : x.tipo === 'Economia' ? 'Guardei' : 'Paguei') + '</button>';
     if (!soPagar) acoes += '<button type="button" class="btn" data-acao="editar" data-id="' + id + '">Editar</button>' +
                            '<button type="button" class="btn" data-acao="excluir" data-id="' + id + '">Excluir</button>';
@@ -4334,8 +4370,11 @@ var IMP = (function () {
     var resMes = '<div class="rs-conta"><span>Resultado de ' + MESES_NOME[i] + '<br><span class="mini">entradas − saídas − guardado no mês</span></span><b class="' + (m.sm < 0 ? 'neg' : '') + '">' + (m.sm > 0 ? '+' : '') + R(m.sm) + '</b></div>';
     var agora = new Date(), hr = agora.getHours();
     var hojeTxt = agora.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' });
-    h += '<div class="rs-ola"><small>' + hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1) + '</small><b>' +
+    $('rsOla').innerHTML = '<div class="rs-ola"><small>' + hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1) + '</small><b>' +
          (hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite') + '</b></div>';
+    var atalhos = '<div class="rs-atalhos">' + [['Saída','Gasto','<path d="M12 5v14M5 12l7 7 7-7"/>'],['Entrada','Entrada','<path d="M12 19V5M5 12l7-7 7 7"/>'],
+        ['Economia','Guardar','<path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/>'],['Cartão','Cartão','<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>']]
+      .map(function (a) { return '<button type="button" data-atalho="' + a[0] + '"><i><svg viewBox="0 0 24 24">' + a[2] + '</svg></i>' + a[1] + '</button>'; }).join('') + '</div>';
     if (i <= P.mesAtual) {
       var cmp = '';
       if (i > 0) {
@@ -4343,11 +4382,12 @@ var IMP = (function () {
         cmp = Math.abs(dif) < 0.005 ? '<div class="comp">= igual ao fim de ' + MESES[i - 1] + '</div>'
             : '<div class="comp ' + (dif > 0 ? 'bom' : 'ruim') + '">' + (dif > 0 ? '▲ +' : '▼ −') + R(Math.abs(dif)) + ' desde o fim de ' + MESES[i - 1] + '</div>';
       }
-      h += '<div class="card"><h3><span>Saldo na conta</span><span class="mini">' + (i < P.mesAtual ? 'no fim de ' + MESES[i] : 'hoje') + '</span></h3>' +
-        '<div class="rs-big' + (m.sa < 0 ? ' neg' : '') + '">' + R(m.sa) + '</div>' + cmp + resMes + tres + '</div>';
+      h += '<div class="card rs-hero"><h3><span>Saldo na conta</span><span class="mini">' + (i < P.mesAtual ? 'no fim de ' + MESES[i] : 'hoje') + '</span></h3>' +
+        '<div class="rs-big' + (m.sa < 0 ? ' neg' : '') + '">' + R(m.sa) + '</div>' + cmp + resMes + tres + '</div>' + atalhos;
     } else {
       h += '<div class="card"><h3><span>Resultado de ' + MESES_NOME[i] + '</span><span class="mini">só o mês</span></h3><div class="rs-big' + (m.sm < 0 ? ' neg' : '') + '">' + R(m.sm) + '</div>' + tres + '</div>';
     }
+    if (h.indexOf('rs-atalhos') < 0) h += atalhos;
     h += grafico6(i);
     // 2) previsão (mês atual) ou previsto (mês futuro)
     if (pv) {
@@ -4412,7 +4452,7 @@ var IMP = (function () {
     var ct = contaEco(i);
     if (!ct) return '';
     if (!ct.fontes.length)
-      return '<div class="card"><h3>Meta de economia</h3><div class="vazio">Escolha quanto % de cada renda guardar em Cadastros → Meta de economia por renda.</div></div>';
+      return '<div class="card rs-config"><div><b>Meta de economia</b><span class="mini">Escolha quanto % de cada renda guardar.</span></div><button type="button" class="btn" data-ir="cadastros">Configurar ›</button></div>';
     var falta = ct.deve - ct.lancado, pc = ct.deve > 0 ? ct.lancado / ct.deve : (ct.lancado > 0 ? 1 : 0), bateu = ct.deve > 0 && falta <= 0.004;
     var cor = bateu ? 'var(--ok)' : pc >= 0.5 ? 'var(--alerta)' : 'var(--neg)';
     var pendR = soma(ct.fontes.map(function (f) { return f.rendaPend; }));
@@ -5755,6 +5795,8 @@ var IMP = (function () {
     ligarListaNova();
     $('gPend').addEventListener('click', acaoItem);
     $('vResumo').addEventListener('click', function (e) {
+      var at = e.target.closest('[data-atalho]'); if (at) { if (editRef) sairEdicao(); setAba('lancar'); setTipo(at.dataset.atalho); scrollTo(0, 0); return; }
+      var ir = e.target.closest('[data-ir]'); if (ir) return setAba(ir.dataset.ir);
       if (e.target.id === 'rsCompleto') return setAba('painel');
       if (e.target.id === 'rsVerPend') return $('verPend').click();
       acaoItem(e);
