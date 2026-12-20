@@ -3163,6 +3163,62 @@ function olhosSenha(raiz) {
   .cx-obj .barra { height:8px; border-radius:6px; background:var(--linha); overflow:hidden; } .cx-obj .barra > div { height:100%; border-radius:6px; }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
 </style>
+<style id="design-r5">
+  /* ===== rodada de design 5 ===== */
+  /* 1) Início: a saudação vira o título da tela (sem "Resumo" + período repetidos) */
+  .ola-topo { display:none; }
+  body[data-aba="resumo"] .ola-topo { display:block; }
+  body[data-aba="resumo"] #tituloSec, body[data-aba="resumo"] #subtitulo, body[data-aba="resumo"] #rsOla { display:none !important; }
+  .ola-topo b { display:block; font-size:26px; font-weight:700; letter-spacing:-.025em; line-height:1.15; color:var(--texto); }
+  .ola-topo span { display:block; color:var(--mudo); font-size:13px; margin-top:2px; }
+  @media (max-width:899px) { .ola-topo b { font-size:22px; } }
+
+  /* 2) Atalhos com a cor de cada tipo no fundo */
+  .rs-atalhos i { background:color-mix(in srgb, currentColor 14%, var(--cartao)); border-color:color-mix(in srgb, currentColor 28%, var(--linha)); }
+  .rs-atalhos button { color:var(--texto2); }
+  .rs-atalhos button:hover i { background:color-mix(in srgb, currentColor 22%, var(--cartao)); }
+
+  @media (min-width:900px) {
+    /* saldo ocupa a linha inteira: número à esquerda, resultado do mês à direita */
+    #vResumo .rs-hero { grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); column-gap:32px; align-items:start; padding:22px 24px; }
+    #vResumo .rs-hero > h3 { grid-column:1; grid-row:1; }
+    #vResumo .rs-hero > .rs-big { grid-column:1; grid-row:2; font-size:40px; letter-spacing:-.03em; }
+    #vResumo .rs-hero > .comp { grid-column:1; grid-row:3; }
+    #vResumo .rs-hero > .rs-conta { grid-column:2; grid-row:1 / span 2; margin-top:0 !important; padding-top:0; border-top:0 !important; align-self:end; }
+    #vResumo .rs-hero > .rs-tres { grid-column:2; grid-row:3; }
+    /* atalhos em botões largos, numa linha só */
+    .rs-atalhos { gap:10px; margin:0; }
+    .rs-atalhos button { flex-direction:row; justify-content:center; gap:10px; padding:10px 12px; background:var(--cartao); border:1px solid var(--linha); border-radius:14px; font-size:13.5px; color:var(--texto); transition:border-color .15s, background .15s; }
+    .rs-atalhos button:hover { border-color:color-mix(in srgb, var(--destaque) 45%, var(--linha)); }
+    .rs-atalhos i { width:34px; height:34px; border-radius:10px; border:0; }
+    .rs-atalhos svg { width:18px; height:18px; }
+  }
+
+  /* 3) Pendentes: data como folhinha de calendário e botão "Paguei" verde e discreto */
+  .item { grid-template-columns:46px minmax(0,1fr) auto; }
+  .item .d { width:44px; height:48px; border-radius:12px; background:var(--pagina); border:1px solid var(--linha); display:flex; flex-direction:column;
+             align-items:center; justify-content:center; line-height:1; position:relative; overflow:hidden; align-self:start; }
+  .item .d::before { content:""; position:absolute; left:0; right:0; top:0; height:3px; background:var(--c, var(--destaque)); }
+  .item .d b { font-size:17px; font-weight:700; color:var(--texto); letter-spacing:-.02em; }
+  .item .d small { font-size:10px; text-transform:uppercase; letter-spacing:.07em; color:var(--mudo); margin-top:3px; font-weight:600; }
+  .item .t { font-weight:600; }
+  .item .acoes button.forte { background:color-mix(in srgb, var(--ok) 15%, transparent); color:color-mix(in srgb, var(--ok) 70%, var(--texto));
+             border:1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-radius:999px; padding:5px 12px; }
+  .item .acoes button.forte::before { content:"✓ "; }
+  .item .acoes button.forte:hover { background:color-mix(in srgb, var(--ok) 26%, transparent); color:color-mix(in srgb, var(--ok) 70%, var(--texto)); }
+
+  /* 4) Dashboard: nomes dos indicadores inteiros (sem "GUARDADO (LÍ…") */
+  .kpi .rot { white-space:normal !important; overflow:visible !important; text-overflow:clip !important; line-height:1.3; }
+  @media (min-width:900px) { .kpi .rot, .faixa .rot { min-height:2.6em; } }
+
+  /* 5) textos que cortavam no meio ("Defina metas em …") */
+  .rs-quebra { white-space:normal !important; overflow:visible !important; line-height:1.3; }
+
+  /* 6) botão "Ver painel completo" com cara de link de ação */
+  .rs-completo { width:100%; padding:12px; border-radius:14px; font-weight:600; color:color-mix(in srgb, var(--destaque) 55%, var(--texto)) !important; background:color-mix(in srgb, var(--destaque) 10%, transparent) !important;
+                 border:1px solid color-mix(in srgb, var(--destaque) 30%, transparent) !important; }
+  .rs-completo::after { content:" ›"; }
+</style>
 </head>
 <body data-aba="lancar">
 <aside class="menu" id="menu" aria-label="Menu">
@@ -3211,7 +3267,7 @@ function olhosSenha(raiz) {
       <path fill="#f0ecec" fill-rule="evenodd" d="M967 202L1535 528V1218L967 1548L400 1218V528ZM967 244L437 550V1197L967 1505L1497 1197V550Z"/>
       <path fill="#f0ecec" d="M967 386L1370 610L967 852L558 613ZM555 632L956 866V1324L555 1094ZM979 866L1378 632V1093L977 1324Z"/>
     </svg></span>
-  <div class="tit"><h1 id="tituloSec">Controle Financeiro</h1><div class="per"><span id="subtitulo">Carregando…</span> <span id="atualizando" style="display:none">· atualizando…</span></div></div>
+  <div class="tit"><div class="ola-topo" id="olaTopo" aria-hidden="true"></div><h1 id="tituloSec">Controle Financeiro</h1><div class="per"><span id="subtitulo">Carregando…</span> <span id="atualizando" style="display:none">· atualizando…</span></div></div>
   <button type="button" id="btnTema" aria-label="Tema claro" title="Tema claro"></button>
   <button type="button" id="btnOlho" aria-pressed="false" aria-label="Esconder os valores" title="Esconder os valores"></button>
 </div>
@@ -4153,7 +4209,7 @@ var IMP = (function () {
     if (x.status === 'Pendente') acoes += '<button type="button" class="btn forte" data-acao="pago" data-id="' + id + '">' + (x.tipo === 'Entrada' ? 'Recebi' : x.tipo === 'Economia' ? 'Guardei' : 'Paguei') + '</button>';
     if (!soPagar) acoes += '<button type="button" class="btn" data-acao="editar" data-id="' + id + '">Editar</button>' +
                            '<button type="button" class="btn" data-acao="excluir" data-id="' + id + '">Excluir</button>';
-    return '<div class="item"><div class="d"><i style="background:' + COR_TIPO[x.tipo] + '"></i>' + dataBR(x.data) + '</div>' +
+    return '<div class="item"><div class="d" style="--c:' + COR_TIPO[x.tipo] + '" title="' + dataBR(x.data) + '">' + (x.data ? '<b>' + x.data.slice(8, 10) + '</b><small>' + MESES[+x.data.slice(5, 7) - 1] + '</small>' : '—') + '</div>' +
            '<div><div class="t" title="' + esc(titulo) + '">' + (resg ? icoHtml('Economia', x.sub) : icoHtml(x.tipo, x.cat)) + esc(titulo) + '</div><div class="m">' + meta + '</div></div>' +
            '<div class="r"><div class="v' + (menos ? ' neg' : '') + '">' + (menos ? '−' : '') + R(x.valor) + '</div></div>' + (acoes ? '<div class="acoes">' + acoes + '</div>' : '') + '</div>';
   }
@@ -4457,8 +4513,9 @@ var IMP = (function () {
     var resMes = '<div class="rs-conta"><span>Resultado de ' + MESES_NOME[i] + '<br><span class="mini">entradas − saídas − guardado no mês</span></span><b class="' + (m.sm < 0 ? 'neg' : '') + '">' + (m.sm > 0 ? '+' : '') + R(m.sm) + '</b></div>';
     var agora = new Date(), hr = agora.getHours();
     var hojeTxt = agora.toLocaleDateString('pt-BR', { weekday:'long', day:'numeric', month:'long' });
-    $('rsOla').innerHTML = '<div class="rs-ola"><small>' + hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1) + '</small><b>' +
-         (hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite') + '</b></div>';
+    var olaTxt = hr < 5 ? 'Boa noite' : hr < 12 ? 'Bom dia' : hr < 18 ? 'Boa tarde' : 'Boa noite', diaTxt = hojeTxt.charAt(0).toUpperCase() + hojeTxt.slice(1);
+    $('rsOla').innerHTML = '<div class="rs-ola"><small>' + diaTxt + '</small><b>' + olaTxt + '</b></div>';
+    $('olaTopo').innerHTML = '<b>' + olaTxt + '</b><span>' + diaTxt + '</span>';
     var atalhos = '<div class="rs-atalhos">' + [['Saída','Gasto','<path d="M12 5v14M5 12l7 7 7-7"/>'],['Entrada','Entrada','<path d="M12 19V5M5 12l7-7 7 7"/>'],
         ['Economia','Guardar','<path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/>'],['Cartão','Cartão','<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>']]
       .map(function (a) { return '<button type="button" data-atalho="' + a[0] + '"><i><svg viewBox="0 0 24 24">' + a[2] + '</svg></i>' + a[1] + '</button>'; }).join('') + '</div>';
@@ -4516,7 +4573,7 @@ var IMP = (function () {
     var cx = soma(P.caixinhas.map(function (c) { return c.atual || 0; }));
     var piores = P.metas.map(function (mt) { return { cat:mt.cat, p:mt.m[i] / mt.meta }; }).filter(function (mt) { return mt.p >= P.alerta; })
       .sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
-    h += '<div class="card"><h3>Metas e caixinhas</h3><div class="rs-dois"><div><span class="mini">Metas · ' + MESES[i] + '</span><b style="font-size:13px">' + alerta + '</b></div>' +
+    h += '<div class="card"><h3>Metas e caixinhas</h3><div class="rs-dois"><div><span class="mini">Metas · ' + MESES[i] + '</span><b class="rs-quebra" style="font-size:13px">' + alerta + '</b></div>' +
       '<div><span class="mini">Total nas caixinhas</span><b>' + R(cx) + '</b></div></div>' +
       (piores.length ? '<div style="margin-top:8px">' + piores.map(function (mt) {
         return '<div class="rs-cat"><span>' + esc(mt.cat) + '</span><b class="' + (mt.p > 1 ? 'neg' : '') + '" style="' + (mt.p > 1 ? '' : 'color:var(--alerta)') + '">' + Math.round(mt.p * 100) + '%</b></div>';
