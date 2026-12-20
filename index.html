@@ -712,6 +712,25 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     out.sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
     return out;
   }
+  // Semana: lançamentos e compras do cartão com data entre ini e fim (AAAA-MM-DD), mesmo atravessando o ano.
+  // A compra do cartão conta no dia da compra (o pagamento da fatura vem marcado com fatura: true para não contar duas vezes).
+  async function lfSemana(ini, fim) {
+    ini = validaData(ini); fim = validaData(fim);
+    var out = [], cts = await cartoes();
+    for (var a = anoDe(ini); a <= anoDe(fim); a++) {
+      (await lancsAno(a)).forEach(function (r) {
+        if (r.data < ini || r.data > fim) return;
+        var x = itemL(r);
+        x.pgFatura = r.tipo === 'Saída' && /fatura/i.test(String(r.subcategoria || ''));
+        var nota = String(r.nota || '').replace(/^Importado:\s*/i, '').trim();
+        if (nota) x.nota = nota;
+        out.push(x);
+      });
+    }
+    cts.forEach(function (c) { if (c.data >= ini && c.data <= fim) out.push(itemC(c)); });
+    out.sort(function (a, b) { return a.data < b.data ? 1 : a.data > b.data ? -1 : 0; });
+    return out;
+  }
 
   // ============================================================
   //  PAINEL (as contas das abas Base, Metas, Caixinha e Cartão)
@@ -1997,7 +2016,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     fixosListar: fixosListar, fixosGravar: fixosGravar, importarPlanilha: importarPlanilha,
     lerTextoFixos: lerTextoFixos, lerTextoRegras: lerTextoRegras,
     funcoes: {
-      lfDados: lfDados, lfPainel: lfPainel, lfSalvar: lfSalvar, lfDesfazer: lfDesfazer, lfListar: lfListar,
+      lfDados: lfDados, lfPainel: lfPainel, lfSalvar: lfSalvar, lfDesfazer: lfDesfazer, lfListar: lfListar, lfSemana: lfSemana,
       lfMarcarPago: lfMarcarPago, lfEditar: lfEditar, lfExcluir: lfExcluir, lfGerarFixos: lfGerarFixos,
       lfFavSalvar: lfFavSalvar, lfFavExcluir: lfFavExcluir, lfFavMover: lfFavMover, lfCxObjetivo: lfCxObjetivo,
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
@@ -3376,6 +3395,7 @@ function olhosSenha(raiz) {
     <div class="grupo">Visão geral</div>
       <button type="button" data-a="resumo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Resumo</span></button>
       <button type="button" data-a="painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Dashboard</span></button>
+      <button type="button" data-a="semana"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4M7 13h10M7 17h6"/></svg><span>Resumo da semana</span></button>
     <div class="grupo">Movimentações</div>
       <button type="button" data-a="lancar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Novo lançamento</span></button>
       <button type="button" data-a="lista" data-f=""><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span>Lançamentos</span></button>
@@ -3510,6 +3530,9 @@ function olhosSenha(raiz) {
       </div>
       <div class="card"><h3>Últimas importações</h3><div id="impHist"><div class="mini">Carregando…</div></div></div>
     </div>
+
+    <!-- ===================== RESUMO DA SEMANA ===================== -->
+    <div id="vSem"></div>
 
     <!-- ===================== CAIXINHAS ===================== -->
     <div id="vCx"><div class="carregando">Carregando as caixinhas…</div></div>
@@ -3998,6 +4021,7 @@ var IMP = (function () {
     [function () { if (P) desenharPainel(); }, function () { if (LISTA) desenharLista(); }, function () { if (D) desenharCx(); },
      function () { if (D) desenharFavs(); }, function () { if (HIST_ULT) desenharHist(HIST_ULT); }, function () { desenharEnvio(); },
      function () { if (D && document.body.getAttribute('data-aba') === 'cadastros') desenharCad(); },
+     function () { if (window.SEM && document.body.getAttribute('data-aba') === 'semana') SEM.desenhar(); },
      function () { if (window.redesenharBD) window.redesenharBD(); }]
       .forEach(function (f) { try { f(); } catch (e) {} });
   }
@@ -4011,6 +4035,7 @@ var IMP = (function () {
     if (a === 'caixinhas') desenharCx();
     atualizarSubtitulo();
     if (window.TC) TC.aba(a);
+    if (window.SEM) SEM.aba(a);
     marcarMenu();
     document.body.classList.remove('menu-aberto');
   }
@@ -4337,6 +4362,7 @@ var IMP = (function () {
     if (!P || P.erro) return;
     var aba = document.body.getAttribute('data-aba');
     if ((aba === 'tarefas' || aba === 'compras') && window.TC) return TC.subtitulo();
+    if (aba === 'semana' && window.SEM) return SEM.subtitulo();
     $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
       (aba === 'lista' ? 'Lançamentos: ' : 'Período: ') + nome + '  ·  Ano ' + P.ano;
   }
@@ -4520,6 +4546,7 @@ var IMP = (function () {
   function mostrarL(t, txt) { var m = $('msgL'); m.className = 'msg msgL ' + t; m.textContent = txt; }
   var tMudar = null;
   function depoisDeMudar() {
+    if (window.SEM) SEM.sujo();
     var naLista = document.body.getAttribute('data-aba') === 'lista';
     if (!naLista) LISTA = null;
     marcarAtualizando(true);
@@ -4707,6 +4734,7 @@ var IMP = (function () {
       (pend.length ? '<div class="rs-dois" style="margin-bottom:6px"><div><span class="mini">A pagar</span><b>' + R(aPagar) + '</b></div><div><span class="mini">A receber</span><b>' + R(aRec) + '</b></div></div>' +
         pend.slice(0, 3).map(function (x, k) { return linhaItem(x, 'r' + k, true); }).join('')
       : '<div class="vazio">Nada pendente neste mês. 🎉</div>') + '</div></div>';
+    if (window.SEM && i === P.mesAtual && P.ano === new Date().getFullYear()) h += SEM.cardInicio();   // esta semana até agora
     if (window.TC) h += TC.cardInicio();   // tarefas de hoje e lista de compras
     // 4) onde mais gastou
     var cats = P.catS.map(function (c) { return { n:c.cat, v:c.m[i], a:i > 0 ? c.m[i - 1] : null }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
@@ -7036,6 +7064,339 @@ var TC = (function () {
   document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { if (!S.carregado) carregar(); }, 1200); });
 
   return { aba: aba, carregar: carregar, cardInicio: cardInicio, subtitulo: subtitulo, _S: S, _int: { lerItem: lerItem, adivinharSecao: adivinharSecao, proxData: proxData } };
+})();
+</script>
+<style>
+  /* ============ RESUMO DA SEMANA ============ */
+  body[data-aba="semana"] .principal { display:block; }
+  body[data-aba="semana"] #vPainel, body[data-aba="semana"] .periodos { display:none; }
+  body:not([data-aba="semana"]) #vSem { display:none; }
+  #vSem { max-width:900px; display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:12px; align-items:start; }
+  @media (max-width:400px) { #vSem { grid-template-columns:minmax(0,1fr); } }
+  #vSem h3 { margin:0 0 10px; font-size:14px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  #vSem .sm-larga { grid-column:1 / -1; }
+  .sm-sel { grid-column:1 / -1; display:flex; align-items:center; gap:8px; }
+  .sm-sel > button { flex:0 0 auto; width:42px; height:42px; border-radius:12px; border:1px solid var(--linha); background:var(--cartao); color:var(--texto); cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .sm-sel > button:disabled { opacity:.35; cursor:default; }
+  .sm-sel svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .sm-sem { position:relative; flex:1; min-width:0; height:42px; border-radius:12px; border:1px solid var(--linha); background:var(--cartao); display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1.15; cursor:pointer; }
+  .sm-sem b { font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; padding:0 8px; }
+  .sm-sem small { font-size:11px; color:var(--mudo); }
+  .sm-sem input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer; border:0; padding:0; }
+  .sm-sel .sm-hoje { width:auto; padding:0 12px; font-size:13px; font-weight:600; color:var(--destaque); }
+  .sm-hero .comp { margin-bottom:2px; }
+  .sm-tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-top:10px; }
+  .sm-tiles div { background:var(--pagina); border:1px solid var(--linha); border-radius:10px; padding:8px 9px; min-width:0; }
+  .sm-tiles b { display:block; font-size:14px; letter-spacing:-.01em; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sm-tiles b small { display:inline; font-size:10px; color:var(--mudo); margin:0 2px 0 0; }
+  .sm-tiles i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; }
+  .sm-tiles small { display:block; font-size:11px; color:var(--mudo); margin-top:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sm-bal { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; padding-top:10px; border-top:1px solid var(--linha); font-size:13px; }
+  .sm-bal b { font-size:16px; white-space:nowrap; } .sm-bal b.neg { color:var(--neg); } .sm-bal b.pos { color:var(--ok); }
+  .sm-dias { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; align-items:end; height:150px; margin-top:4px; }
+  .sm-dia { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:4px; min-width:0; border:0; background:none; color:inherit; font:inherit; padding:0; cursor:pointer; }
+  .sm-dia .v { font-size:10px; color:var(--mudo); white-space:nowrap; }
+  .sm-dia .col { width:100%; max-width:34px; display:flex; flex-direction:column-reverse; border-radius:6px 6px 3px 3px; overflow:hidden; background:var(--linha); min-height:3px; }
+  .sm-dia .col i { display:block; width:100%; }
+  .sm-dia .d { font-size:11px; color:var(--texto2); font-weight:600; text-transform:capitalize; }
+  .sm-dia.hj .d { color:var(--destaque); }
+  .sm-dia.fut .d, .sm-dia.fut .v { opacity:.45; }
+  .sm-dia.on .col { outline:2px solid var(--destaque); outline-offset:2px; }
+  .sm-dia.top .v { color:var(--texto); font-weight:700; }
+  .sm-leg { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:11px; color:var(--mudo); margin-top:10px; }
+  .sm-leg i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; }
+  .sm-cat { display:block; width:100%; text-align:left; border:0; background:none; color:inherit; font:inherit; padding:7px 0; cursor:pointer; border-bottom:1px solid var(--linha); }
+  .sm-cat:last-of-type { border-bottom:0; }
+  .sm-cat .l { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px; font-size:13px; align-items:center; }
+  .sm-cat .l > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .sm-cat .l .barra { grid-column:1 / -1; }
+  .sm-cat .vs { font-size:11px; margin-left:6px; color:var(--mudo); } .sm-cat .vs.sobe { color:var(--neg); } .sm-cat .vs.desce { color:var(--ok); }
+  .sm-cat .vs.ent.sobe { color:var(--ok); } .sm-cat .vs.ent.desce { color:var(--neg); }
+  .sm-cat .seta { display:inline-block; margin-left:4px; color:var(--mudo); transition:transform .15s; }
+  .sm-cat.aberto .seta { transform:rotate(90deg); }
+  .sm-det { padding:2px 0 8px 10px; border-left:2px solid var(--linha); margin:0 0 6px 4px; }
+  .sm-it { display:grid; grid-template-columns:42px minmax(0,1fr) auto; gap:4px 10px; align-items:center; padding:7px 0; font-size:13px; cursor:pointer; border-radius:8px; }
+  .sm-it:hover { background:color-mix(in srgb, var(--destaque) 6%, transparent); }
+  .sm-it .dt { font-size:11px; color:var(--mudo); text-align:center; line-height:1.15; }
+  .sm-it .dt b { display:block; font-size:13px; color:var(--texto2); }
+  .sm-it .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .sm-it .m { font-size:11px; color:var(--mudo); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:1px; }
+  .sm-it .vl { font-weight:700; white-space:nowrap; text-align:right; }
+  .sm-it .vl.ent { color:var(--ent); } .sm-it .vl.eco { color:var(--eco); } .sm-it .vl.ct { color:var(--ct); } .sm-it .vl.fat { color:var(--mudo); font-weight:400; }
+  .sm-it .vl small { display:block; font-size:10px; font-weight:400; color:var(--mudo); }
+  .sm-diaTit { font-size:12px; font-weight:700; color:var(--texto2); margin:12px 0 2px; display:flex; justify-content:space-between; gap:8px; }
+  .sm-diaTit::first-letter { text-transform:uppercase; }
+  .sm-diaTit:first-child { margin-top:0; }
+  .sm-diaTit span { font-weight:400; color:var(--mudo); text-align:right; }
+  .sm-filtro { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; margin:-2px 0 8px; }
+  .sm-filtro button { flex:0 0 auto; border:1px solid var(--linha); background:none; color:var(--texto2); border-radius:999px; padding:5px 11px; font:inherit; font-size:12px; cursor:pointer; }
+  .sm-filtro button.on { background:var(--destaque); color:#fff; border-color:transparent; }
+  .sm-nota { font-size:11px; color:var(--mudo); margin-top:8px; line-height:1.45; }
+  .sm-card-ini .sm-tiles { margin-top:8px; }
+  .sm-card-ini .rs-big { font-size:26px; }
+</style>
+<script>
+/* RESUMO DA SEMANA: escolhe a semana (segunda a domingo) e mostra de onde entrou e para onde saiu o dinheiro. */
+var SEM = (function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], DIAS_LONGO = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  var MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  var S = { ini: null, dados: {}, catAberta: null, diaSel: null, filtro: '', itens: [] };
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  function isoDe(d) { return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function dt(iso) { return new Date(iso + 'T12:00:00'); }
+  function somaDias(iso, n) { var d = dt(iso); d.setDate(d.getDate() + n); return isoDe(d); }
+  function segundaDe(iso) { var d = dt(iso), w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return isoDe(d); }
+  function hoje() { return isoDe(new Date()); }
+  function soma(a) { return a.reduce(function (s, v) { return s + v; }, 0); }
+  function txtSemana(ini) {
+    var fim = somaDias(ini, 6), a = dt(ini), b = dt(fim);
+    var t = a.getMonth() === b.getMonth() ? a.getDate() + ' a ' + b.getDate() + ' de ' + MES[b.getMonth()]
+          : a.getDate() + ' ' + MES[a.getMonth()] + ' a ' + b.getDate() + ' ' + MES[b.getMonth()];
+    return t + (a.getFullYear() !== new Date().getFullYear() || b.getFullYear() !== a.getFullYear() ? ' ' + b.getFullYear() : '');
+  }
+  function rotSemana(ini) {
+    var h = segundaDe(hoje()), d = Math.round((dt(ini) - dt(h)) / 6048e5);
+    return d === 0 ? 'Esta semana' : d === -1 ? 'Semana passada' : d === 1 ? 'Próxima semana' : d < 0 ? 'Há ' + (-d) + ' semanas' : 'Daqui a ' + d + ' semanas';
+  }
+  function ehResg(x) { return x.tipo === 'Entrada' && x.cat === RESG; }
+  function pend(x) { return x.status === 'Pendente'; }
+
+  // ---------- as contas da semana ----------
+  // gasto = saídas pagas (sem o pagamento da fatura) + compras no cartão feitas na semana
+  function contas(lst, ini) {
+    var ok = lst.filter(function (x) { return !pend(x); });
+    var o = { ent: 0, sai: 0, ct: 0, fat: 0, gu: 0, rs: 0, dias: [], catS: {}, catE: {}, cx: {}, pendP: 0, pendR: 0, n: ok.length };
+    for (var k = 0; k < 7; k++) o.dias.push({ iso: somaDias(ini, k), sai: 0, ct: 0, ent: 0 });
+    function dia(x) { return o.dias[Math.round((dt(x.data) - dt(ini)) / 864e5)] || { sai: 0, ct: 0, ent: 0 }; }
+    lst.forEach(function (x) {
+      if (pend(x)) { if (x.tipo === 'Entrada') o.pendR += x.valor; else if (x.tipo !== 'Cartão') o.pendP += x.valor; return; }
+      var v = x.valor, d = dia(x);
+      if (x.tipo === 'Cartão') { o.ct += v; d.ct += v; o.catS[x.cat || 'Sem categoria'] = (o.catS[x.cat || 'Sem categoria'] || 0) + v; }
+      else if (x.tipo === 'Saída') {
+        if (x.pgFatura) { o.fat += v; return; }
+        o.sai += v; d.sai += v; o.catS[x.cat || 'Sem categoria'] = (o.catS[x.cat || 'Sem categoria'] || 0) + v;
+      }
+      else if (ehResg(x)) { o.rs += v; var c1 = x.sub || 'Caixinha'; o.cx[c1] = (o.cx[c1] || 0) - v; }
+      else if (x.tipo === 'Entrada') { o.ent += v; d.ent += v; o.catE[x.cat || 'Sem categoria'] = (o.catE[x.cat || 'Sem categoria'] || 0) + v; }
+      else if (x.tipo === 'Economia') { o.gu += v; var c2 = x.cat || 'Caixinha'; o.cx[c2] = (o.cx[c2] || 0) + v; }
+    });
+    o.gasto = o.sai + o.ct; o.guL = o.gu - o.rs; o.bal = o.ent - o.gasto - o.guL;
+    return o;
+  }
+  function dentro(lst, ini) { var fim = somaDias(ini, 6); return lst.filter(function (x) { return x.data >= ini && x.data <= fim; }); }
+
+  // ---------- busca no banco (a semana + a anterior, para comparar) ----------
+  var seq = 0;
+  function buscar(ini, depois) {
+    var c = S.dados[ini];
+    if (c && Date.now() - c.t < 30000) return depois(c);
+    var n = ++seq;
+    google.script.run
+      .withSuccessHandler(function (l) {
+        var o = { t: Date.now(), lst: dentro(l, ini), ant: dentro(l, somaDias(ini, -7)) };
+        S.dados[ini] = o; if (n === seq || !depois.soUltimo) depois(o);
+      })
+      .withFailureHandler(function (e) { depois({ erro: e.message || String(e) }); })
+      .lfSemana(somaDias(ini, -7), somaDias(ini, 6));
+  }
+  function sujo() { S.dados = {}; }
+
+  // ---------- peças ----------
+  function RT(v) { return R(v).replace(/^R\$\s?/, '<small>R$</small>'); }
+  function vs(a, b, ent) {
+    if (!(b > 0.004)) return a > 0.004 ? '<span class="vs novo">novo</span>' : '';
+    var d = (a - b) / b;
+    if (Math.abs(d) < 0.005) return '<span class="vs">= sem. passada</span>';
+    return '<span class="vs ' + (ent ? 'ent ' : '') + (d > 0 ? 'sobe' : 'desce') + '">' + (d > 0 ? '▲ ' : '▼ ') + Math.round(Math.abs(d) * 100) + '%</span>';
+  }
+  function linha(x, k) {
+    var ct = x.tipo === 'Cartão', resg = ehResg(x), d = dt(x.data);
+    var titulo = ct ? (x.desc || x.cat) : resg ? (x.sub || 'Caixinha') + ' · resgate' : (x.nota || x.sub || x.cat);
+    var meta = ct ? esc(x.cat || '') + ' · ' + esc(x.cartao || 'Cartão') + (x.parcelas > 1 ? ' · ' + x.parcelas + 'x' : '')
+             : (x.nota && x.sub ? esc(x.cat) + ' / ' + esc(x.sub) : x.sub ? esc(x.cat) : esc(x.tipo)) + (x.forma ? ' · ' + esc(x.forma) : '') + (pend(x) ? ' · <b>pendente</b>' : '');
+    if (x.pgFatura) meta += ' · não entra no gasto';
+    var cls = x.pgFatura ? 'fat' : x.tipo === 'Entrada' ? (resg ? 'eco' : 'ent') : x.tipo === 'Economia' ? 'eco' : ct ? 'ct' : '';
+    var val = (x.tipo === 'Entrada' ? '+' : x.tipo === 'Economia' ? '' : '−') + R(x.valor);
+    var ic = resg ? ico('Economia', x.sub) : ico(x.tipo, x.cat);
+    return '<div class="sm-it" data-sm-it="' + k + '" role="button" tabindex="0" title="Toque para editar">' +
+      '<div class="dt"><b>' + d.getDate() + '</b>' + DIAS[d.getDay()] + '</div>' +
+      '<div style="min-width:0"><div class="t">' + (ic ? '<span class="ico-cat" aria-hidden="true">' + esc(ic) + '</span>' : '') + esc(titulo) + '</div><div class="m">' + meta + '</div></div>' +
+      '<div class="vl ' + cls + '">' + val + (ct && x.parcelas > 1 ? '<small>' + x.parcelas + 'x ' + R(x.valor / x.parcelas) + '</small>' : '') + '</div></div>';
+  }
+  function guardar(x) { var k = S.itens.indexOf(x); if (k < 0) { k = S.itens.length; S.itens.push(x); } return k; }
+  function barras(mapa, mapaAnt, cor, ent, tipoCat, lst) {
+    var cats = Object.keys(mapa).map(function (k) { return { n: k, v: mapa[k], a: mapaAnt[k] || 0 }; }).filter(function (c) { return c.v > 0.004; })
+      .sort(function (a, b) { return b.v - a.v; });
+    if (!cats.length) return '';
+    var tot = soma(cats.map(function (c) { return c.v; }));
+    return cats.map(function (c) {
+      var chave = tipoCat + ':' + c.n, aberto = S.catAberta === chave, det = '';
+      if (aberto) {
+        var its = lst.filter(function (x) {
+          if (pend(x) || x.pgFatura || ehResg(x)) return false;
+          if ((x.cat || 'Sem categoria') !== c.n) return false;
+          return tipoCat === 'E' ? x.tipo === 'Entrada' : (x.tipo === 'Saída' || x.tipo === 'Cartão');
+        }).sort(function (a, b) { return b.valor - a.valor; });
+        det = '<div class="sm-det">' + its.map(function (x) { return linha(x, guardar(x)); }).join('') + '</div>';
+      }
+      return '<button type="button" class="sm-cat' + (aberto ? ' aberto' : '') + '" data-sm-cat="' + esc(chave) + '"><div class="l"><span>' + icoHtml(tipoCat === 'E' ? 'Entrada' : 'Saída', c.n) + esc(c.n) + vs(c.v, c.a, ent) + '<span class="seta">›</span></span>' +
+        '<b>' + R(c.v) + ' <span class="mini">' + Math.round(c.v / tot * 100) + '%</span></b>' +
+        '<div class="barra"><div style="width:' + (c.v / cats[0].v * 100).toFixed(1) + '%;background:' + cor + '"></div></div></div></button>' + det;
+    }).join('');
+  }
+
+  // ---------- a aba ----------
+  function desenhar() {
+    var v = $('vSem'); if (!v) return;
+    if (!S.ini) S.ini = segundaDe(hoje());
+    var ini = S.ini, cab = cabecalho(ini), c = S.dados[ini];
+    if (!c) { v.innerHTML = cab + '<div class="card sm-larga"><div class="carregando"><span class="gira" aria-hidden="true"></span>Carregando a semana…</div></div>'; return carregar(); }
+    if (c.erro) { v.innerHTML = cab + '<div class="card sm-larga"><div class="vazio">' + esc(c.erro) + '</div></div>'; return; }
+    S.itens = [];
+    var o = contas(c.lst, ini), a = contas(c.ant, somaDias(ini, -7)), h = cab, hj = hoje();
+    var atual = hj >= ini && hj <= somaDias(ini, 6), futuro = ini > hj;
+
+    // 1) quanto entrou, quanto saiu
+    var dif = o.gasto - a.gasto, cmp = '';
+    if (a.gasto > 0.004 || o.gasto > 0.004) cmp = Math.abs(dif) < 0.005 ? '<div class="comp">= igual à semana anterior</div>'
+      : '<div class="comp ' + (dif < 0 ? 'bom' : 'ruim') + '">' + (dif > 0 ? '▲ ' + R(dif) + ' a mais' : '▼ ' + R(-dif) + ' a menos') + ' que a semana anterior' + (atual ? ' inteira' : '') + '</div>';
+    h += '<div class="card sm-hero"><h3><span>Gastou na semana</span><span class="mini">' + (atual ? 'até hoje' : futuro ? 'semana que vem' : rotSemana(ini).toLowerCase()) + '</span></h3>' +
+      '<div class="rs-big">' + R(o.gasto) + '</div>' + cmp +
+      '<div class="sm-tiles">' +
+        '<div><span class="mini"><i style="background:var(--ent)"></i>Entrou</span><b>' + RT(o.ent) + '</b><small>' + Object.keys(o.catE).length + ' fonte' + (Object.keys(o.catE).length === 1 ? '' : 's') + '</small></div>' +
+        '<div><span class="mini"><i style="background:var(--sai)"></i>Saiu</span><b>' + RT(o.sai) + '</b><small>conta / dinheiro</small></div>' +
+        '<div><span class="mini"><i style="background:var(--ct)"></i>Cartão</span><b>' + RT(o.ct) + '</b><small>compras feitas</small></div>' +
+      '</div>' +
+      '<div class="sm-bal"><span>Balanço da semana<br><span class="mini">entrou − gastou' + (Math.abs(o.guL) > 0.004 ? (o.guL > 0 ? ' − guardou' : ' + tirou da caixinha') : '') + '</span></span><b class="' + (o.bal < -0.004 ? 'neg' : o.bal > 0.004 ? 'pos' : '') + '">' + (o.bal > 0.004 ? '+' : '') + R(o.bal) + '</b></div></div>';
+
+    // 2) dia a dia
+    var mx = Math.max.apply(null, o.dias.map(function (d) { return d.sai + d.ct; }).concat([0.01])), top = -1, topV = 0;
+    o.dias.forEach(function (d, k) { if (d.sai + d.ct > topV) { topV = d.sai + d.ct; top = k; } });
+    h += '<div class="card"><h3><span>Dia a dia</span><span class="mini">' + (top >= 0 ? 'mais gastou: ' + DIAS_LONGO[dt(o.dias[top].iso).getDay()] : 'sem gastos') + '</span></h3><div class="sm-dias">' +
+      o.dias.map(function (d, k) {
+        var tt = d.sai + d.ct, alt = tt / mx * 100, dd = dt(d.iso);
+        var cls = (d.iso === hj ? ' hj' : '') + (d.iso > hj ? ' fut' : '') + (S.diaSel === d.iso ? ' on' : '') + (k === top ? ' top' : '');
+        return '<button type="button" class="sm-dia' + cls + '" data-sm-dia="' + d.iso + '" aria-label="' + DIAS_LONGO[dd.getDay()] + ' ' + dd.getDate() + ': gastou ' + R(tt) + '">' +
+          '<span class="v">' + (tt > 0.004 ? RC(tt) : '') + '</span>' +
+          '<span class="col" style="height:' + Math.max(2, alt * 0.78).toFixed(1) + '%">' +
+            (d.sai > 0 ? '<i style="height:' + (d.sai / (tt || 1) * 100).toFixed(1) + '%;background:var(--sai)"></i>' : '') +
+            (d.ct > 0 ? '<i style="height:' + (d.ct / (tt || 1) * 100).toFixed(1) + '%;background:var(--ct)"></i>' : '') + '</span>' +
+          '<span class="d">' + DIAS[dd.getDay()] + ' ' + dd.getDate() + '</span></button>';
+      }).join('') + '</div><div class="sm-leg"><span><i style="background:var(--sai)"></i>Saiu da conta</span><span><i style="background:var(--ct)"></i>Cartão</span><span>Toque num dia para ver o que foi.</span></div></div>';
+
+    // 3) para onde foi
+    var bS = barras(o.catS, a.catS, 'var(--sai)', false, 'S', c.lst);
+    h += '<div class="card"><h3><span>Para onde foi o dinheiro<br><span class="mini">comparado com a semana anterior</span></span><span class="mini">' + R(o.gasto) + '</span></h3>' +
+      (bS || '<div class="vazio">Nenhum gasto nesta semana.</div>') +
+      (o.fat > 0.004 ? '<div class="sm-nota">O pagamento da fatura do cartão (' + R(o.fat) + ') ficou de fora: as compras do cartão já contam no dia em que foram feitas.</div>' : '') + '</div>';
+
+    // 4) de onde veio
+    var bE = barras(o.catE, a.catE, 'var(--ent)', true, 'E', c.lst);
+    h += '<div class="card"><h3><span>De onde entrou</span><span class="mini">' + R(o.ent) + '</span></h3>' + (bE || '<div class="vazio">Nada entrou nesta semana.</div>') + '</div>';
+
+    // 5) caixinhas
+    var cxs = Object.keys(o.cx).filter(function (k) { return Math.abs(o.cx[k]) > 0.004; });
+    if (cxs.length) h += '<div class="card"><h3><span>Caixinhas</span><span class="mini">' + (o.guL >= 0 ? 'guardou ' + R(o.guL) : 'tirou ' + R(-o.guL)) + '</span></h3>' +
+      cxs.sort(function (x, y) { return Math.abs(o.cx[y]) - Math.abs(o.cx[x]); }).map(function (k) {
+        return '<div class="rs-cat"><span>' + icoHtml('Economia', k) + esc(k) + '</span><b style="color:' + (o.cx[k] >= 0 ? 'var(--eco)' : 'var(--neg)') + '">' + (o.cx[k] >= 0 ? '+' : '−') + R(Math.abs(o.cx[k])) + '</b></div>';
+      }).join('') + '</div>';
+
+    // 6) o que ainda falta na semana
+    var pds = c.lst.filter(function (x) { return pend(x); }).sort(function (x, y) { return x.data < y.data ? -1 : 1; });
+    if (pds.length) h += '<div class="card"><h3><span>Ainda falta nesta semana</span><span class="mini">' + pds.length + ' pendente' + (pds.length > 1 ? 's' : '') + '</span></h3>' +
+      '<div class="rs-dois" style="margin-bottom:6px"><div><span class="mini">A pagar</span><b>' + R(o.pendP) + '</b></div><div><span class="mini">A receber</span><b>' + R(o.pendR) + '</b></div></div>' +
+      pds.map(function (x) { return linha(x, guardar(x)); }).join('') + '<div class="sm-nota">Os pendentes não entram nas contas acima até você marcar como pago.</div></div>';
+
+    // 7) tudo o que aconteceu
+    var todos = c.lst.filter(function (x) { return !pend(x); });
+    var F = [['', 'Tudo'], ['G', 'Gastos'], ['E', 'Entradas'], ['X', 'Caixinhas']];
+    var lst = todos.filter(function (x) {
+      if (S.diaSel && x.data !== S.diaSel) return false;
+      if (S.filtro === 'G') return (x.tipo === 'Saída' && !x.pgFatura) || x.tipo === 'Cartão';
+      if (S.filtro === 'E') return x.tipo === 'Entrada' && !ehResg(x);
+      if (S.filtro === 'X') return x.tipo === 'Economia' || ehResg(x);
+      return true;
+    });
+    var dias = {}, ordem = [];
+    lst.forEach(function (x) { if (!dias[x.data]) { dias[x.data] = []; ordem.push(x.data); } dias[x.data].push(x); });
+    ordem.sort().reverse();
+    h += '<div class="card sm-larga" id="smTodos"><h3><span>' + (S.diaSel ? 'O que aconteceu na ' + DIAS_LONGO[dt(S.diaSel).getDay()] + ', ' + dt(S.diaSel).getDate() : 'Tudo o que aconteceu') + '</span>' +
+      (S.diaSel ? '<button type="button" class="btn" data-sm-dia="' + S.diaSel + '">ver a semana toda</button>' : '<span class="mini">' + todos.length + ' lançamento' + (todos.length === 1 ? '' : 's') + '</span>') + '</h3>' +
+      '<div class="sm-filtro">' + F.map(function (f) { return '<button type="button" data-sm-f="' + f[0] + '" class="' + (S.filtro === f[0] ? 'on' : '') + '">' + f[1] + '</button>'; }).join('') + '</div>' +
+      (ordem.length ? ordem.map(function (d) {
+        var g = soma(dias[d].filter(function (x) { return (x.tipo === 'Saída' && !x.pgFatura) || x.tipo === 'Cartão'; }).map(function (x) { return x.valor; }));
+        var e = soma(dias[d].filter(function (x) { return x.tipo === 'Entrada' && !ehResg(x); }).map(function (x) { return x.valor; }));
+        var dd = dt(d);
+        return '<div class="sm-diaTit">' + DIAS_LONGO[dd.getDay()] + ', ' + dd.getDate() + ' de ' + MES[dd.getMonth()] + '<span>' + [e > 0.004 ? '+' + R(e) : '', g > 0.004 ? 'gastou ' + R(g) : ''].filter(String).join(' · ') + '</span></div>' +
+          dias[d].map(function (x) { return linha(x, guardar(x)); }).join('');
+      }).join('') : '<div class="vazio">' + (futuro ? 'Esta semana ainda não chegou.' : 'Nada lançado aqui.') + '</div>') +
+      '<div class="sm-nota">Semana de segunda a domingo. Gasto = saídas pagas + compras no cartão no dia da compra (o pagamento da fatura não conta de novo). Toque num lançamento para editar.</div></div>';
+    v.innerHTML = h;
+  }
+  function cabecalho(ini) {
+    var prox = somaDias(ini, 7), lim = somaDias(segundaDe(hoje()), 28);
+    return '<div class="sm-sel">' +
+      '<button type="button" data-sm-ir="-7" aria-label="Semana anterior"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>' +
+      '<label class="sm-sem"><b>' + txtSemana(ini) + '</b><small>' + rotSemana(ini) + ' · toque para escolher</small>' +
+        '<input type="date" id="smData" value="' + ini + '" aria-label="Escolher um dia da semana"></label>' +
+      '<button type="button" data-sm-ir="7" aria-label="Próxima semana"' + (prox > lim ? ' disabled' : '') + '><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>' +
+      (ini !== segundaDe(hoje()) ? '<button type="button" class="sm-hoje" data-sm-ir="0">Hoje</button>' : '') + '</div>';
+  }
+  function carregar() {
+    var ini = S.ini, f = function () { if (S.ini === ini && document.body.getAttribute('data-aba') === 'semana') desenhar(); };
+    f.soUltimo = true; buscar(ini, f);
+  }
+  function irPara(ini) { S.ini = ini; S.diaSel = null; S.catAberta = null; desenhar(); subtitulo(); }
+
+  document.addEventListener('click', function (e) {
+    var v = $('vSem'); if (!v || !v.contains(e.target)) return;
+    var b = e.target.closest('[data-sm-ir]');
+    if (b) { var n = +b.dataset.smIr; return irPara(n === 0 ? segundaDe(hoje()) : somaDias(S.ini, n)); }
+    if ((b = e.target.closest('[data-sm-dia]'))) { S.diaSel = S.diaSel === b.dataset.smDia ? null : b.dataset.smDia; desenhar(); if (S.diaSel && $('smTodos')) $('smTodos').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if ((b = e.target.closest('[data-sm-f]'))) { S.filtro = b.dataset.smF; return desenhar(); }
+    if ((b = e.target.closest('[data-sm-it]'))) { var x = S.itens[+b.dataset.smIt]; if (x && typeof iniciarEdicao === 'function') { sujo(); iniciarEdicao(x); } return; }
+    if ((b = e.target.closest('[data-sm-cat]'))) { S.catAberta = S.catAberta === b.dataset.smCat ? null : b.dataset.smCat; return desenhar(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.closest && e.target.closest('#vSem [data-sm-it]')) e.target.click(); });
+  document.addEventListener('change', function (e) { if (e.target.id === 'smData' && e.target.value) irPara(segundaDe(e.target.value)); });
+
+  function subtitulo() {
+    if (document.body.getAttribute('data-aba') !== 'semana' || !$('subtitulo')) return;
+    $('subtitulo').textContent = 'Semana de ' + txtSemana(S.ini || segundaDe(hoje()));
+  }
+  function aba(a) { if (a !== 'semana') return; if (!S.ini) S.ini = segundaDe(hoje()); var c = S.dados[S.ini]; if (c && Date.now() - c.t >= 30000) delete S.dados[S.ini]; desenhar(); subtitulo(); }
+
+  // ---------- cartão no Início: esta semana até agora ----------
+  function cardInicio() {
+    var ini = segundaDe(hoje()), c = S.dados[ini];
+    if (!c || Date.now() - c.t >= 30000) setTimeout(function () {
+      buscar(ini, function (o) { var el = $('rsSemana'); if (el && !o.erro) el.outerHTML = cardHtml(ini, o); });
+    }, 0);
+    return cardHtml(ini, c);
+  }
+  function cardHtml(ini, c) {
+    var corpo;
+    if (!c || c.erro) corpo = '<div class="mini" style="padding:14px 0">Carregando…</div>';
+    else {
+      var o = contas(c.lst, ini), a = contas(c.ant, somaDias(ini, -7)), dif = o.gasto - a.gasto;
+      var cats = Object.keys(o.catS).sort(function (x, y) { return o.catS[y] - o.catS[x]; });
+      corpo = '<div class="rs-big">' + R(o.gasto) + '</div>' +
+        (a.gasto > 0.004 || o.gasto > 0.004 ? '<div class="comp ' + (dif < 0 ? 'bom' : dif > 0 ? 'ruim' : '') + '">' + (Math.abs(dif) < 0.005 ? '= igual à semana passada' : (dif > 0 ? '▲ ' + R(dif) + ' a mais' : '▼ ' + R(-dif) + ' a menos') + ' que a semana passada') + '</div>' : '') +
+        '<div class="sm-tiles"><div><span class="mini"><i style="background:var(--ent)"></i>Entrou</span><b>' + RT(o.ent) + '</b></div>' +
+        '<div><span class="mini"><i style="background:var(--sai)"></i>Saiu</span><b>' + RT(o.sai) + '</b></div>' +
+        '<div><span class="mini"><i style="background:var(--ct)"></i>Cartão</span><b>' + RT(o.ct) + '</b></div></div>' +
+        (cats.length ? '<div class="mini" style="margin-top:8px">Mais gastou em: <b style="color:var(--texto2)">' + esc(cats[0]) + '</b> (' + R(o.catS[cats[0]]) + ')</div>' : '');
+    }
+    return '<div class="card sm-card-ini" id="rsSemana"><h3><span>Esta semana<br><span class="mini">' + txtSemana(ini) + '</span></span><button type="button" class="btn" data-ir-sem="1">ver semana ›</button></h3>' + corpo + '</div>';
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('[data-ir-sem]')) return;
+    S.ini = segundaDe(hoje()); S.diaSel = null;
+    if (window.setAba) { setAba('semana'); scrollTo(0, 0); }
+  });
+
+  return { aba: aba, cardInicio: cardInicio, sujo: sujo, desenhar: desenhar, subtitulo: subtitulo, _int: { contas: contas, segundaDe: segundaDe, txtSemana: txtSemana } };
 })();
 </script>
 </body>
