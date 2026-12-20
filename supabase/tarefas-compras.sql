@@ -40,6 +40,10 @@ create table if not exists public.compras (
   atualizado_em  timestamptz not null default now()
 );
 create index if not exists compras_user on public.compras (user_id, na_lista);
+-- preço pago (no carrinho), preços das compras anteriores e data para comprar
+alter table public.compras add column if not exists preco      numeric(12,2);
+alter table public.compras add column if not exists precos     jsonb not null default '[]';   -- [{"d":"2026-12-20","v":5.49,"q":"2 un"}]
+alter table public.compras add column if not exists comprar_em date;
 
 -- Cada pessoa só vê e mexe nos próprios dados
 alter table public.tarefas enable row level security;
