@@ -14,6 +14,10 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <style>
+  .cad-dias { display:flex; gap:8px; align-items:flex-end; margin:2px 0 8px; flex-wrap:wrap; }
+  .cad-dias label { display:flex; flex-direction:column; font-size:12px; color:var(--mudo); gap:3px; }
+  .cad-dias input { width:84px; }
+  .cad-dias .btn { padding:11px 16px; }
   body { padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   #engrenagem { background:none; border:1px solid var(--linha); color:var(--texto2); border-radius:10px; width:40px; height:40px; font-size:18px; cursor:pointer; }
   #seloTeste { background:#f3c623; color:#221a00; font:bold 11px/1 Arial, sans-serif; border-radius:6px; padding:5px 7px; letter-spacing:.5px; white-space:nowrap; }
@@ -423,7 +427,10 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     var f = String(c.primeira_fatura || ''); if (!f) return 0;
     var np = Math.max(1, parseInt(c.parcelas, 10) || 1);
     var dif = (ano - anoDe(f)) * 12 + (m + 1) - (mesDe(f) + 1);
-    return dif >= 0 && dif < np ? N(c.valor) / np : 0;
+    if (!(dif >= 0 && dif < np)) return 0;
+    // como no banco: cada parcela em centavos certos; a diferença dos centavos fica na 1ª parcela (a soma bate com o total da compra)
+    var tot = Math.round(N(c.valor) * 100), base = tot < 0 ? Math.ceil(tot / np) : Math.floor(tot / np);
+    return (dif === 0 ? tot - base * (np - 1) : base) / 100;
   }
   function ultimaParcela(c) { var f = String(c.primeira_fatura || ''); return f ? anoDe(f) * 12 + mesDe(f) + Math.max(1, parseInt(c.parcelas, 10) || 1) - 1 : -1; }
 
@@ -458,6 +465,20 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   }
   function metaEcoDe(aj) { var l = aj.metaEco; return Array.isArray(l) ? l.filter(function (f) { return f && f.cat && N(f.pct) > 0; }) : []; }
   function alertaDe(aj) { return N(aj.alerta) || 0.8; }
+  // dia de fechamento e de vencimento de cada cartão: { "Nubank": { fecha: 1, vence: 8 } }
+  function diasCartao(aj) { var o = aj.ctDias; return o && typeof o === 'object' && !Array.isArray(o) ? clone(o) : {}; }
+  async function lfCartaoDias(op) {
+    var aj = await ajustes(), c = cad(aj), nome = String(op && op.nome || '').trim(), o = diasCartao(aj);
+    if (c.cartoes.indexOf(nome) < 0) throw new Error('Cartão não encontrado. Atualize a tela.');
+    var f = parseInt(op.fecha, 10), v = parseInt(op.vence, 10), msg;
+    if (!op.fecha && !op.vence) { delete o[nome]; msg = 'Datas de "' + nome + '" removidas. A 1ª fatura volta a ser sempre o mês seguinte.'; }
+    else {
+      if (!(f >= 1 && f <= 31) || !(v >= 1 && v <= 31)) throw new Error('Informe os dois dias, de 1 a 31.');
+      o[nome] = { fecha: f, vence: v }; msg = '"' + nome + '": fecha dia ' + f + ', vence dia ' + v + '. A 1ª fatura das compras novas vai sair certa.';
+    }
+    await gravarAj('ctDias', o);
+    var d = await lfDados(); d.msg = msg; return d;
+  }
   function historico(aj) { return Array.isArray(aj.historico) ? aj.historico : []; }
 
   // ---------- anos ----------
@@ -487,7 +508,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       ano: ano, hoje: hojeIso(), ss: 'db', anos: await anosComDados(), anoNovo: 0,
       formas: c.formas.slice(), cartoes: c.cartoes.slice(), lim: clone(LIM), tipos: {},
       historico: historico(aj), favoritos: favoritos(aj), subsNaAba: true,
-      metas: metasDe(aj, c), metaEco: metaEcoDe(aj), alerta: alertaDe(aj), icones: iconesDe(aj, c)
+      metas: metasDe(aj, c), metaEco: metaEcoDe(aj), alerta: alertaDe(aj), icones: iconesDe(aj, c),
+      ctDias: diasCartao(aj)
     };
     var fixas = subsFixas(aj, c);
     TIPOS.forEach(function (t) { res.tipos[t] = { cats: c[t].slice(), status: c.status[t].slice(), subs: fixas[t] || {} }; });
@@ -1151,6 +1173,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       if (novo === nome) return lfDados();
       L[pos] = novo;
       await gravarAj('cadastros', c);
+      if (op.lista === 'cartoes' && aj.ctDias && aj.ctDias[nome]) { var cd = diasCartao(aj); cd[novo] = cd[nome]; delete cd[nome]; await gravarAj('ctDias', cd); }
       var n = await renomear(aj, op.lista, nome, novo, !!op.trocar);
       mudouLanc = n > 0;
       msg = 'Renomeado para "' + novo + '".' + (op.trocar ? ' ' + n + ' lançamento' + (n === 1 ? '' : 's') + ' atualizado' + (n === 1 ? '' : 's') + '.' : '');
@@ -1980,7 +2003,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
-      lfMetaEcoSalvar: lfMetaEcoSalvar, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
+      lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
       lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
     },
     _int: { painel: painel, parcela: parcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
@@ -4172,11 +4195,12 @@ var IMP = (function () {
     if (filtroL === 'Economia') return tile('Guardado', '+' + R(gu), 'eco') + tile('Resgatado', '−' + R(rs), 'neg') + tile('Líquido', R(gu - rs)) + tile('Lançamentos', itens.length);
     var ok = itens.filter(function (x) { return x.status !== 'Pendente'; });
     var t = function (tp) { return soma(ok.filter(function (x) { return x.tipo === tp && !ehResg(x); }).map(function (x) { return x.valor; })); };
-    var e = t('Entrada'), sa = t('Saída'), g = t('Economia'), c = t('Cartão'), sd = e - sa - g;
+    var e = t('Entrada'), sa = t('Saída'), g = t('Economia'), c = t('Cartão');
+    var r = soma(ok.filter(ehResg).map(function (x) { return x.valor; })), gl = g - r, sd = e - sa - gl;   // igual ao "Resultado do mês" do Início
     if (filtroL === 'Cartão') return tile('Compras no cartão', R(c)) + tile('Lançamentos', itens.length);
-    return tile('Entradas', '+' + R(e), 'ent') + tile('Saídas', '−' + R(sa)) + tile('Guardado', R(g), 'eco') + tile('Saldo', R(sd), sd < 0 ? 'neg' : '');
+    return tile('Entradas', '+' + R(e), 'ent') + tile('Saídas', '−' + R(sa)) + tile(gl < 0 ? 'Tirado da caixinha' : 'Guardado', R(Math.abs(gl)), 'eco') + tile('Saldo', R(sd), sd < 0 ? 'neg' : '');
   }
-  function sinal(x) { return x.tipo === 'Entrada' ? 1 : x.tipo === 'Economia' ? 0 : -1; }
+  function sinal(x) { return x.tipo === 'Entrada' ? 1 : x.tipo === 'Cartão' ? 0 : -1; }   // o que mexeu na conta no dia (o cartão só sai na fatura)
   function cabDia(iso, lst) {
     var d = new Date(iso + 'T12:00:00'), liq = soma(lst.map(function (x) { return sinal(x) * x.valor; }));
     return '<div class="lc-dia">' + DIAS_SEM[d.getDay()] + ', ' + iso.slice(8, 10) + ' ' + MESES[+iso.slice(5, 7) - 1].toLowerCase() +
@@ -4190,7 +4214,8 @@ var IMP = (function () {
       if (!dias[x.data]) { dias[x.data] = []; ordem.push(x.data); }
       dias[x.data].push(x);
     });
-    if (pend.length) h += '<div class="lc-dia pend">A pagar / receber · ' + pend.length + '<span>' + R(soma(pend.map(function (x) { return x.valor; }))) + '</span></div>' +
+    var pPag = soma(pend.filter(function (x) { return x.tipo !== 'Entrada'; }).map(function (x) { return x.valor; })), pRec = soma(pend.filter(function (x) { return x.tipo === 'Entrada'; }).map(function (x) { return x.valor; }));
+    if (pend.length) h += '<div class="lc-dia pend">A pagar / receber · ' + pend.length + '<span>' + [pPag ? 'pagar ' + R(pPag) : '', pRec ? 'receber ' + R(pRec) : ''].filter(String).join(' · ') + '</span></div>' +
                          '<div class="lc-dica">Arraste para a direita para marcar como pago.</div>' + pend.map(linhaLanc).join('');
     if (filtroL === 'Pendente' && itens.length) h += '<div class="lc-dica">Arraste para a direita para marcar como pago.</div>';
     ordem.sort().reverse().forEach(function (d) { h += cabDia(d, dias[d]) + dias[d].map(linhaLanc).join(''); });
@@ -4454,9 +4479,10 @@ var IMP = (function () {
     h += grafico6(i);
     // 2) previsão (mês atual) ou previsto (mês futuro)
     if (pv) {
-      var limOk = pv.limite !== null && pv.limite >= 0;
+      var limOk = pv.limite !== null && pv.limite >= 0, contaFim = (m.sa - m.sm) + pv.saldo;
       h += '<div class="card"><h3><span>Previsão de fechamento</span><span class="mini">' + (pv.faltam ? 'faltam ' + pv.faltam + ' dia' + (pv.faltam > 1 ? 's' : '') : 'último dia') + '</span></h3>' +
-        '<div class="rs-big' + (pv.saldo < 0 ? ' neg' : '') + '">' + R(pv.saldo) + '</div><div class="mini">no ritmo de gasto de agora</div>' +
+        '<div class="rs-big' + (pv.saldo < 0 ? ' neg' : '') + '">' + (pv.saldo > 0 ? '+' : '') + R(pv.saldo) + '</div><div class="mini">resultado do mês no ritmo de gasto de agora</div>' +
+        '<div class="rs-conta" style="margin-top:10px"><span>Na conta no fim de ' + MESES_NOME[i].toLowerCase() + '<br><span class="mini">saldo de hoje + o que ainda falta entrar e sair</span></span><b class="' + (contaFim < 0 ? 'neg' : '') + '">' + R(contaFim) + '</b></div>' +
         '<div class="rs-dois" style="margin-top:10px"><div><span class="mini">Gastando por dia</span><b>' + R(pv.porDia) + '</b></div>' +
         '<div><span class="mini">Pode gastar por dia</span><b class="' + (limOk ? (pv.porDia > pv.limite ? 'neg' : '') : 'neg') + '">' +
         (pv.limite === null ? '—' : limOk ? 'até ' + R(pv.limite) : 'já no negativo') + '</b></div></div></div>';
@@ -4477,6 +4503,7 @@ var IMP = (function () {
     var cats = P.catS.map(function (c) { return { n:c.cat, v:c.m[i], a:i > 0 ? c.m[i - 1] : null }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
     var totG = soma(cats.map(function (c) { return c.v; }));
     h += '<div class="card"><h3><span>Onde mais gastou' + (i > 0 ? '<br><span class="mini">comparado com ' + MESES_NOME[i - 1].toLowerCase() + '</span>' : '') + '</span><span class="mini">total ' + R(totG) + '</span></h3>' +
+      (cats.length && Math.abs(totG - m.s) > 0.004 ? '<div class="mini" style="margin:-4px 0 8px">Aqui entram as parcelas do cartão da fatura do mês, sem o pagamento da fatura. Por isso não é igual às Saídas.</div>' : '') +
       (cats.length ? cats.slice(0, 3).map(function (c) {
         var vs = c.a === null ? '' : !(c.a > 0.004) ? '<span class="vs novo">novo</span>' : (function () { var d = (c.v - c.a) / c.a;
             return Math.abs(d) < 0.005 ? '<span class="vs">= ' + MESES[i - 1] + '</span>' : '<span class="vs ' + (d > 0 ? 'sobe' : 'desce') + '">' + (d > 0 ? '▲ ' : '▼ ') + Math.round(Math.abs(d) * 100) + '%</span>'; })();
@@ -4612,7 +4639,9 @@ var IMP = (function () {
                      .concat(pv.fatAberta ? [['Fatura do cartão (ainda não lançada)', -pv.fatAberta]] : []).concat([
                      ['Economia (guardada + a guardar)', -(pv.eco + pv.ecoPend)], ['Gasto variável previsto (' + pv.faltam + ' dias × ' + R(pv.porDia) + ')', -pv.proj]])
           .map(function (r) { return '<tr><td>' + esc(r[0]) + '</td><td>' + R(r[1]) + '</td></tr>'; }).join('') +
-        '<tr class="t"><td>Saldo previsto</td><td class="' + (pv.saldo < 0 ? 'neg' : '') + '">' + R(pv.saldo) + '</td></tr></table>' +
+        '<tr class="t"><td>Saldo previsto</td><td class="' + (pv.saldo < 0 ? 'neg' : '') + '">' + R(pv.saldo) + '</td></tr>' +
+        (function () { var mP = P.meses[pv.mes], ini = mP.sa - mP.sm, fim = ini + pv.saldo;
+          return '<tr><td>Saldo na conta no início do mês</td><td>' + R(ini) + '</td></tr><tr class="t"><td>Na conta no fim do mês</td><td class="' + (fim < 0 ? 'neg' : '') + '">' + R(fim) + '</td></tr>'; })() + '</table>' +
         (pv.unicos > 0 ? '<div class="mini" style="margin-top:6px">Gastos únicos acima de ' + R(pv.gastoUnico) + ' (' + R(pv.unicos) + ' neste mês) já estão nas saídas pagas, mas não entram no ritmo por dia.</div>' : '');
       gPrevFig(pv);
     } else if (i < P.mesAtual || (pv === null && i <= P.mesAtual)) {
@@ -4887,7 +4916,7 @@ var IMP = (function () {
     $('cancelarEd').style.display = 'none';
     document.querySelector('.lado').classList.remove('editando');
     $('valor').value = ''; setSub(''); $('descricao').value = ''; $('parcelas').value = 1;
-    $('data').value = hojeLocal(); $('fatura').value = mesSeguinte(hojeLocal());
+    $('data').value = hojeLocal(); $('fatura').value = faturaPara(hojeLocal(), $('cartao').value);
     atualizarBoxGasto();
   }
 
@@ -4935,6 +4964,16 @@ var IMP = (function () {
     if (valor && lista.indexOf(valor) >= 0) sel.value = valor;
   }
   function hojeLocal() { var d = new Date(), z = function (n) { return (n < 10 ? '0' : '') + n; }; return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  // mês da fatura em que cai uma compra: com o dia de fechamento do cartão (Cadastros), senão o mês seguinte
+  function faturaPara(iso, nome) {
+    var dd = D && D.ctDias && D.ctDias[nome];
+    if (!dd || !iso) return mesSeguinte(iso || hojeLocal());
+    var p = iso.split('-'), a = +p[0], m = +p[1], dia = +p[2];
+    var fechaMes = dia >= dd.fecha ? m + 1 : m;            // compra no dia do fechamento ou depois: vai para a fatura seguinte
+    var venceMes = dd.vence > dd.fecha ? fechaMes : fechaMes + 1;
+    while (venceMes > 12) { venceMes -= 12; a++; }
+    return a + '-' + (venceMes < 10 ? '0' : '') + venceMes;
+  }
   function mesSeguinte(iso) { var p = iso.split('-'), a = +p[0], m = +p[1] + 1; if (m > 12) { m = 1; a++; } return a + '-' + (m < 10 ? '0' : '') + m; }
 
   // t: 'Saída' | 'Entrada' | 'Economia' | 'Cartão' | 'Resgate' (= tirar da caixinha: Entrada "Resgate da caixinha")
@@ -5505,6 +5544,13 @@ var IMP = (function () {
         (prot ? '<span class="mini">usada pelo app</span>' : '<div class="a"><button type="button" class="btn" data-ac="ren" data-l="' + esc(l) + '" data-n="' + esc(n) + '">Renomear</button>' +
                 '<button type="button" class="btn" data-ac="del" data-l="' + esc(l) + '" data-n="' + esc(n) + '">Excluir</button></div>') + '</div>';
       if (icoAb) h += escolhaIcone(l, n);
+      if (l === 'cartoes') {
+        var dC = (D.ctDias || {})[n] || {};
+        h += '<div class="cad-dias"><label>Fecha dia<input data-fecha="1" type="number" inputmode="numeric" min="1" max="31" value="' + (dC.fecha || '') + '" placeholder="ex.: 1"></label>' +
+          '<label>Vence dia<input data-vence="1" type="number" inputmode="numeric" min="1" max="31" value="' + (dC.vence || '') + '" placeholder="ex.: 8"></label>' +
+          '<button type="button" class="btn" data-ac="ctDias" data-n="' + esc(n) + '">Salvar</button></div>' +
+          (dC.fecha ? '' : '<div class="mini" style="margin:2px 0 6px">Com o dia de fechamento, a compra feita depois que a fatura fechou já vai para o mês certo.</div>');
+      }
       if (CAD.ed && CAD.ed.l === l && CAD.ed.n === n)
         h += '<div class="cad-ed"><input data-ed="1" value="' + esc(n) + '" maxlength="40">' +
           '<button type="button" class="btn forte" data-ac="renOk" data-l="' + esc(l) + '" data-n="' + esc(n) + '">Salvar</button>' +
@@ -5831,6 +5877,10 @@ var IMP = (function () {
     if (ac === 'alertaOk') return cadChamar(b, 'lfMetaSalvar', { alerta: b.parentNode.querySelector('[data-alerta]').value }, 'Salvando…');
     if (ac === 'ren') { CAD.ed = { l: l, n: n }; CAD.conf = null; desenharCad(); var inp = $('vCad').querySelector('[data-ed]'); if (inp) { inp.focus(); inp.select(); } return; }
     if (ac === 'renOk') return cadChamar(b, 'lfCadastro', { lista: l, acao: 'renomear', nome: n, novo: it.querySelector('[data-ed]').value, trocar: !!(ck && ck.checked) });
+    if (ac === 'ctDias') {
+      var bxD = b.parentNode;
+      return cadChamar(b, 'lfCartaoDias', { nome: n, fecha: bxD.querySelector('[data-fecha]').value.trim(), vence: bxD.querySelector('[data-vence]').value.trim() }, 'Salvando…');
+    }
     if (ac === 'del') { CAD.ed = null; return cadChamar(b, 'lfCadastro', { lista: l, acao: 'excluir', nome: n }); }
     if (ac === 'delOk') return cadChamar(b, 'lfCadastro', { lista: l, acao: 'excluir', nome: n, confirmado: true });
     if (ac === 'add') {
@@ -5874,8 +5924,8 @@ var IMP = (function () {
       return;
     }
     $('carregando').style.display = 'none'; $('form').style.display = 'block';
-    $('data').value = hojeLocal(); $('fatura').value = mesSeguinte(hojeLocal());
     opcoes($('cartao'), d.cartoes, lembrar('cartao'));
+    $('data').value = hojeLocal(); $('fatura').value = faturaPara(hojeLocal(), $('cartao').value);
     var t = lembrar('tipo');
     setTipo(['Entrada','Saída','Economia','Cartão','Resgate'].indexOf(t) >= 0 ? t : 'Saída');
     desenharHist(d.historico);
@@ -6025,7 +6075,8 @@ var IMP = (function () {
     $('envio').addEventListener('click', cliqueEnvio);
     // fechar a tela com lançamento ainda a caminho: o navegador pergunta antes
     addEventListener('beforeunload', function (e) { if (ENVIO.some(function (x) { return !x.erro; })) { e.preventDefault(); e.returnValue = ''; } });
-    $('data').addEventListener('change', function () { if (!faturaMexida && $('data').value) $('fatura').value = mesSeguinte($('data').value); });
+    $('data').addEventListener('change', function () { if (!faturaMexida && $('data').value) $('fatura').value = faturaPara($('data').value, $('cartao').value); });
+    $('cartao').addEventListener('change', function () { if (!faturaMexida && $('data').value) $('fatura').value = faturaPara($('data').value, $('cartao').value); });
     $('fatura').addEventListener('change', function () { faturaMexida = true; });
     $('form').addEventListener('submit', salvar);
     $('impArq').addEventListener('change', function () { if (this.files[0]) lerArquivo(this.files[0]); });
