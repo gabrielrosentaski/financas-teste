@@ -1991,7 +1991,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
 
   G.BD = {
     conf: conf, configurar: function (url, chave) { gravarLS(K_CFG, { url: String(url).trim().replace(/\/+$/, ''), chave: String(chave).trim() }); limparCache(); },
-    sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache,
+    sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache, rest: rest,
     cadastrar: cadastrar, recuperar: recuperar, trocarSenha: trocarSenha, temLink: temLink, lerLink: lerLink,
     padrao: function () { return !!(BANCO_PADRAO.url && BANCO_PADRAO.chave); },
     fixosListar: fixosListar, fixosGravar: fixosGravar, importarPlanilha: importarPlanilha,
@@ -3219,6 +3219,148 @@ function olhosSenha(raiz) {
                  border:1px solid color-mix(in srgb, var(--destaque) 30%, transparent) !important; }
   .rs-completo::after { content:" ›"; }
 </style>
+<style>
+  /* ============ TAREFAS DO DIA e LISTA DE COMPRAS ============ */
+  body[data-aba="tarefas"] .principal, body[data-aba="compras"] .principal { display:block; }
+  body[data-aba="tarefas"] #vPainel, body[data-aba="tarefas"] .periodos, body[data-aba="compras"] #vPainel, body[data-aba="compras"] .periodos { display:none; }
+  body:not([data-aba="tarefas"]) #vTar, body:not([data-aba="compras"]) #vCom { display:none; }
+  #vTar, #vCom { max-width:760px; --tc:var(--destaque); --cor:var(--destaque); }
+  .tc-listas { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 12px; margin:0 -2px; scrollbar-width:none; }
+  .tc-listas::-webkit-scrollbar { display:none; }
+  .tc-listas > button, .tc-nl { flex:0 0 auto; display:flex; align-items:center; gap:7px; border:1px solid var(--linha); background:var(--cartao); color:var(--texto2);
+    border-radius:999px; padding:8px 13px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .tc-listas > button.on { background:var(--destaque); border-color:transparent; color:#fff; }
+  .tc-listas > button em { font-style:normal; font-size:11px; font-weight:700; background:color-mix(in srgb, currentColor 18%, transparent); border-radius:999px; padding:1px 7px; }
+  .tc-listas svg, .tc-tit .tc-ico svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:0 0 auto; }
+  .tc-listas > button:not(.on).tc-v-sol svg { color:#e0a526; } .tc-listas > button:not(.on).tc-v-estrela svg { color:#e66767; }
+  .tc-listas > button:not(.on).tc-v-cal svg { color:var(--ent); } .tc-listas > button:not(.on).tc-v-casa svg { color:var(--eco); }
+  .tc-listas .tc-addl { border-style:dashed; background:none; }
+  .tc-nl { padding:3px 3px 3px 12px; cursor:default; }
+  .tc-nl input { width:150px; border:0; background:none; padding:4px 0; font-size:14px; box-shadow:none !important; min-height:0; }
+  .tc-nl button { border:0; background:var(--destaque); color:#fff; border-radius:999px; padding:6px 12px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+
+  .tc-card { padding:16px 16px 10px; }
+  .tc-tit { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
+  .tc-tit > div { flex:1; min-width:0; }
+  .tc-tit h2 { margin:0; font-size:21px; letter-spacing:-.02em; line-height:1.2; }
+  .tc-tit small { color:var(--mudo); font-size:12.5px; }
+  .tc-tit .tc-ico { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; flex:0 0 auto;
+    color:var(--destaque); background:color-mix(in srgb, currentColor 15%, var(--cartao)); }
+  .tc-tit .tc-ico svg { width:21px; height:21px; }
+  .tc-ico.tc-v-sol { color:#e0a526; } .tc-ico.tc-v-estrela { color:#e66767; } .tc-ico.tc-v-cal { color:var(--ent); } .tc-ico.tc-v-casa { color:var(--eco); } .tc-ico.tc-v-carrinho { color:var(--eco); }
+  .tc-mini { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--linha); background:var(--pagina); color:var(--texto2); border-radius:999px;
+    padding:7px 12px; font:inherit; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  .tc-mini svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .cm-tit small { font-size:15px; color:var(--texto2); } .cm-tit small b { color:var(--texto); font-size:17px; }
+  .tc-tit .tc-mini { max-width:46%; white-space:normal; text-align:center; }
+
+  .tc-add { display:flex; align-items:center; gap:8px; border:1px solid var(--linha); background:var(--pagina); border-radius:14px; padding:4px 4px 4px 12px; margin-bottom:8px; }
+  .tc-add:focus-within { border-color:var(--destaque); box-shadow:0 0 0 3px color-mix(in srgb, var(--destaque) 25%, transparent); }
+  .tc-add > span svg { width:20px; height:20px; fill:none; stroke:var(--destaque); stroke-width:2.2; stroke-linecap:round; display:block; }
+  .tc-add input { flex:1; min-width:0; border:0 !important; background:none !important; box-shadow:none !important; padding:10px 0; font-size:16px; }
+  .tc-add button { border:0; background:var(--destaque); color:#fff; border-radius:11px; padding:10px 14px; font:inherit; font-size:14px; font-weight:700; cursor:pointer; }
+
+  .tc-it { display:flex; align-items:center; gap:4px; border-bottom:1px solid var(--linha); min-height:54px; transition:opacity .25s, transform .25s; }
+  .tc-it:last-child { border-bottom:0; }
+  .tc-ck { flex:0 0 auto; width:44px; height:44px; display:flex; align-items:center; justify-content:center; background:none; border:0; padding:0; cursor:pointer; color:var(--mudo); }
+  .tc-ck svg { width:22px; height:22px; box-sizing:border-box; border:2px solid currentColor; border-radius:50%; padding:3px; fill:none; stroke:transparent; stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; transition:all .15s; }
+  .tc-ck:hover svg { stroke:currentColor; }
+  .tc-it.feito .tc-ck svg, .tc-ck.on svg { background:var(--ok); border-color:var(--ok); stroke:#fff; }
+  .tc-ck.mini { width:34px; height:34px; } .tc-ck.mini svg { width:18px; height:18px; padding:2px; }
+  .tc-tx { flex:1; min-width:0; text-align:left; background:none; border:0; color:var(--texto); font:inherit; padding:9px 4px; cursor:pointer; }
+  .tc-tx b { display:block; font-size:15px; font-weight:550; line-height:1.3; overflow-wrap:anywhere; }
+  .tc-tx small { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; margin-top:3px; color:var(--mudo); font-size:12px; }
+  .tc-tx small i { font-style:normal; opacity:.6; }
+  .tc-m { display:inline-flex; align-items:center; gap:4px; }
+  .tc-m svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .tc-m.venc { color:var(--neg); font-weight:600; } .tc-m.hoje { color:var(--ent); font-weight:600; }
+  .tc-it.feito .tc-tx b { text-decoration:line-through; color:var(--mudo); font-weight:400; }
+  .tc-it.pulo { opacity:.35; transform:translateX(8px); }
+  .tc-st, .tc-sol { flex:0 0 auto; width:42px; height:44px; background:none; border:0; cursor:pointer; color:var(--mudo); display:flex; align-items:center; justify-content:center; }
+  .tc-st svg, .tc-sol svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round; }
+  .tc-st.on { color:#e66767; } .tc-st.on svg { fill:currentColor; }
+  .tc-sol { color:#e0a526; }
+  .tc-gr { font-size:12.5px; font-weight:700; color:var(--texto2); padding:16px 2px 4px; border-bottom:1px solid var(--linha); }
+  .tc-gr small { font-weight:400; color:var(--mudo); margin-left:4px; }
+  .tc-conc { display:flex; align-items:center; gap:8px; background:none; border:0; color:var(--texto2); font:inherit; font-size:13.5px; font-weight:650; padding:16px 2px 8px; cursor:pointer; }
+  .tc-conc span { display:inline-block; transition:transform .15s; font-size:18px; line-height:1; } .tc-conc span.ab { transform:rotate(90deg); }
+  .tc-conc em { font-style:normal; font-size:12px; color:var(--mudo); font-weight:500; }
+  .tc-vazio { text-align:center; color:var(--mudo); font-size:13.5px; line-height:1.5; padding:26px 16px 22px; max-width:400px; margin:0 auto; }
+  .tc-vazio b { display:block; color:var(--texto); font-size:15px; margin-bottom:4px; }
+  .tc-aviso { background:color-mix(in srgb, var(--alerta) 16%, var(--cartao)); border:1px solid color-mix(in srgb, var(--alerta) 45%, var(--linha)); color:var(--texto);
+    border-radius:12px; padding:10px 12px; font-size:13px; line-height:1.45; margin-bottom:12px; }
+  .tc-aviso.ok { background:color-mix(in srgb, var(--ok) 16%, var(--cartao)); border-color:color-mix(in srgb, var(--ok) 45%, var(--linha)); }
+
+  /* compras */
+  .cm-sec { display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:700; color:var(--texto2); padding:16px 2px 4px; border-bottom:1px solid var(--linha); }
+  .cm-sec em { font-style:normal; font-weight:500; color:var(--mudo); margin-left:auto; }
+  .cm-q { flex:0 0 auto; font-size:12.5px; font-weight:650; color:var(--texto2); background:var(--pagina); border:1px solid var(--linha); border-radius:999px; padding:3px 10px; margin-right:6px; }
+  .cm-it.feito .cm-q { opacity:.5; }
+  .cm-carr { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .cm-carr .tc-mini { background:var(--ok); color:#fff; border-color:transparent; margin-top:8px; }
+  .cm-st { font-size:12px; color:var(--mudo); margin:6px 2px 6px; }
+  .cm-chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .cm-chips button { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--linha); background:var(--pagina); color:var(--texto2); border-radius:999px;
+    padding:6px 11px 6px 8px; font:inherit; font-size:13px; cursor:pointer; }
+  .cm-chips button:hover { border-color:var(--destaque); color:var(--texto); }
+  .cm-chips svg { width:13px; height:13px; fill:none; stroke:var(--destaque); stroke-width:2.6; stroke-linecap:round; }
+
+  /* janela de detalhe */
+  #tcFundo { position:fixed; inset:0; z-index:70; background:#000a; display:none; align-items:center; justify-content:center; padding:16px; }
+  #tcFundo.ve { display:flex; }
+  html[data-tema="claro"] #tcFundo { background:#1d172466; }
+  #tcCaixa { width:100%; max-width:480px; max-height:calc(100vh - 32px); overflow:auto; background:var(--cartao); border:1px solid var(--linha); border-radius:18px; padding:12px 14px 14px; box-shadow:0 18px 50px #0007; }
+  body.tc-trava { overflow:hidden; }
+  .td-topo { display:flex; align-items:flex-start; gap:2px; }
+  .td-topo textarea { flex:1; min-width:0; resize:none; border:0; background:none; color:var(--texto); font:inherit; font-size:18px; font-weight:650; line-height:1.35; padding:10px 4px; overflow:hidden; box-shadow:none !important; border-radius:8px; }
+  .td-topo textarea:focus { outline:none; background:var(--pagina); }
+  .td-topo textarea.feito { text-decoration:line-through; color:var(--mudo); }
+  .td-x { width:40px; height:44px; background:none; border:0; color:var(--mudo); cursor:pointer; flex:0 0 auto; }
+  .td-x svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+  .td-passos { margin:0 0 10px 6px; }
+  .td-p { display:flex; align-items:center; gap:4px; min-height:40px; border-bottom:1px solid var(--linha); font-size:14px; }
+  .td-p > span { flex:1; min-width:0; overflow-wrap:anywhere; } .td-p.feito > span { text-decoration:line-through; color:var(--mudo); }
+  .td-p.feito .tc-ck svg { background:var(--ok); border-color:var(--ok); stroke:#fff; }
+  .td-px { width:34px; height:34px; background:none; border:0; color:var(--mudo); cursor:pointer; }
+  .td-px svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+  .td-p.novo { border-bottom:0; } .td-pm { width:34px; display:flex; justify-content:center; }
+  .td-pm svg { width:16px; height:16px; fill:none; stroke:var(--destaque); stroke-width:2.4; stroke-linecap:round; }
+  .td-p.novo input { text-align:left; flex:1; border:0; background:none; padding:8px 0; font-size:15px; box-shadow:none !important; min-height:0; }
+  .td-bloco { background:var(--pagina); border:1px solid var(--linha); border-radius:14px; padding:4px 12px; margin-bottom:10px; }
+  .td-op { width:100%; display:flex; align-items:center; gap:10px; background:none; border:0; color:var(--texto2); font:inherit; font-size:14px; padding:10px 0; cursor:pointer; text-align:left; }
+  .td-op.on { color:#e0a526; font-weight:650; } .td-op small { margin-left:auto; color:var(--mudo); font-weight:400; }
+  .td-op svg, .td-lin > svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:0 0 auto; color:var(--mudo); }
+  .td-op.on svg { color:#e0a526; }
+  .td-lin { display:flex; align-items:center; gap:10px; min-height:48px; border-bottom:1px solid var(--linha); font-size:14px; color:var(--texto2); }
+  .td-lin:last-child { border-bottom:0; }
+  .td-lin > span { flex:1; } .td-e { flex:0 0 18px !important; text-align:center; color:var(--mudo); font-weight:700; }
+  .td-lin input, .td-lin select { width:auto; max-width:56%; min-height:38px; padding:6px 10px; font-size:15px; }
+  .td-rap { display:flex; flex-wrap:wrap; gap:6px; padding:0 0 10px 28px; border-bottom:1px solid var(--linha); }
+  .td-rap button { border:1px solid var(--linha); background:var(--cartao); color:var(--texto2); border-radius:999px; padding:5px 11px; font:inherit; font-size:12.5px; cursor:pointer; }
+  .td-rap button.on { background:var(--destaque); color:#fff; border-color:transparent; }
+  .td-bloco textarea { width:100%; box-sizing:border-box; resize:vertical; border:0; background:none; color:var(--texto); font:inherit; font-size:14px; padding:8px 0; min-height:64px; box-shadow:none !important; }
+  .td-bloco textarea:focus { outline:none; }
+  .td-rod { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding-top:4px; }
+  .td-rod small { flex:1; color:var(--mudo); font-size:12px; min-width:120px; }
+  .td-del { display:inline-flex; align-items:center; gap:6px; background:none; border:1px solid var(--linha); color:var(--texto2); border-radius:999px; padding:8px 13px; font:inherit; font-size:13px; cursor:pointer; }
+  .td-del svg { width:15px; height:15px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .td-del.conf { background:var(--neg); border-color:transparent; color:#fff; font-weight:700; }
+  @media (max-width:640px) {
+    #tcFundo { align-items:flex-end; padding:0; }
+    #tcCaixa { max-width:none; border-radius:20px 20px 0 0; border-bottom:0; max-height:88vh; padding-bottom:calc(16px + env(safe-area-inset-bottom)); }
+  }
+
+  /* cartão "Hoje" no Início */
+  .tc-hoje h3 { display:flex; justify-content:space-between; align-items:center; }
+  .tc-hoje .tc-it { min-height:46px; }
+  .tc-hoje .tc-tx b { font-size:14px; }
+  .tc-mais { display:flex; align-items:center; gap:8px; width:100%; background:none; border:0; color:var(--mudo); font:inherit; font-size:13px; padding:10px 2px; cursor:pointer; text-align:left; }
+  .tc-mais svg { width:17px; height:17px; fill:none; stroke:#e0a526; stroke-width:2; stroke-linecap:round; }
+  .tc-comp { display:flex; align-items:center; gap:10px; width:100%; margin-top:8px; background:var(--pagina); border:1px solid var(--linha); border-radius:12px; padding:9px 12px; color:var(--texto); font:inherit; font-size:14px; cursor:pointer; text-align:left; }
+  .tc-comp span { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; color:var(--eco); background:color-mix(in srgb, var(--eco) 16%, var(--cartao)); }
+  .tc-comp span svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  .tc-comp b { flex:1; font-weight:600; } .tc-comp em { font-style:normal; color:var(--mudo); font-size:13px; }
+</style>
 </head>
 <body data-aba="lancar">
 <aside class="menu" id="menu" aria-label="Menu">
@@ -3243,6 +3385,9 @@ function olhosSenha(raiz) {
       <button type="button" data-a="lista" data-f="Cartão"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg><span>Cartões de crédito</span></button>
       <button type="button" data-a="caixinhas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/></svg><span>Caixinhas</span></button>
       <button type="button" data-a="lista" data-f="Pendente"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Pendentes</span></button>
+    <div class="grupo">Organização</div>
+      <button type="button" data-a="tarefas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg><span>Tarefas do dia</span></button>
+      <button type="button" data-a="compras"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11.5l2-8H6.2"/></svg><span>Lista de compras</span></button>
     <div class="grupo">Ferramentas</div>
       <button type="button" data-a="importar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Importar extrato</span></button>
       <button type="button" data-a="cadastros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Cadastros</span></button>
@@ -3368,6 +3513,10 @@ function olhosSenha(raiz) {
 
     <!-- ===================== CAIXINHAS ===================== -->
     <div id="vCx"><div class="carregando">Carregando as caixinhas…</div></div>
+
+    <!-- ===================== TAREFAS DO DIA e LISTA DE COMPRAS ===================== -->
+    <div id="vTar"></div>
+    <div id="vCom"></div>
 
     <!-- ===================== CADASTROS ===================== -->
     <div id="vCad">
@@ -3861,6 +4010,7 @@ var IMP = (function () {
     if (a === 'cadastros' && D) { desenharCad(); carregarRegras(); }
     if (a === 'caixinhas') desenharCx();
     atualizarSubtitulo();
+    if (window.TC) TC.aba(a);
     marcarMenu();
     document.body.classList.remove('menu-aberto');
   }
@@ -4186,6 +4336,7 @@ var IMP = (function () {
     var nome = periodo < 0 ? 'Ano todo' : MESES_NOME[periodo];
     if (!P || P.erro) return;
     var aba = document.body.getAttribute('data-aba');
+    if ((aba === 'tarefas' || aba === 'compras') && window.TC) return TC.subtitulo();
     $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
       (aba === 'lista' ? 'Lançamentos: ' : 'Período: ') + nome + '  ·  Ano ' + P.ano;
   }
@@ -4556,6 +4707,7 @@ var IMP = (function () {
       (pend.length ? '<div class="rs-dois" style="margin-bottom:6px"><div><span class="mini">A pagar</span><b>' + R(aPagar) + '</b></div><div><span class="mini">A receber</span><b>' + R(aRec) + '</b></div></div>' +
         pend.slice(0, 3).map(function (x, k) { return linhaItem(x, 'r' + k, true); }).join('')
       : '<div class="vazio">Nada pendente neste mês. 🎉</div>') + '</div></div>';
+    if (window.TC) h += TC.cardInicio();   // tarefas de hoje e lista de compras
     // 4) onde mais gastou
     var cats = P.catS.map(function (c) { return { n:c.cat, v:c.m[i], a:i > 0 ? c.m[i - 1] : null }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
     var totG = soma(cats.map(function (c) { return c.v; }));
@@ -6011,7 +6163,7 @@ var IMP = (function () {
     (function () {   // puxar a tela para baixo no topo = atualizar
       var y0 = null, dist = 0, el = $('puxar'), ocupado = false;
       addEventListener('touchstart', function (e) {
-        y0 = (scrollY <= 0 && !ocupado && e.touches.length === 1 && !document.body.classList.contains('menu-aberto') && !e.target.closest('input,select,textarea,.lc-w')) ? e.touches[0].clientY : null; dist = 0;
+        y0 = (scrollY <= 0 && !ocupado && e.touches.length === 1 && !document.body.classList.contains('menu-aberto') && !document.body.classList.contains('tc-trava') && !e.target.closest('input,select,textarea,.lc-w')) ? e.touches[0].clientY : null; dist = 0;
       }, { passive: true });
       addEventListener('touchmove', function (e) {
         if (y0 === null) return; dist = e.touches[0].clientY - y0;
@@ -6024,7 +6176,7 @@ var IMP = (function () {
         if (y0 === null) return; y0 = null;
         if (Math.min(dist * 0.5, 80) < 60) { el.style.opacity = 0; el.style.transform = ''; el.classList.remove('pronto'); return; }
         ocupado = true; el.classList.remove('pronto'); el.classList.add('girando'); el.style.transform = 'translateY(40px)';
-        try { recarregarPainel(); if (document.body.getAttribute('data-aba') === 'lista') carregarLista(); } catch (er) {}
+        try { recarregarPainel(); if (document.body.getAttribute('data-aba') === 'lista') carregarLista(); if (window.TC) TC.carregar(); } catch (er) {}
         setTimeout(function () { el.classList.remove('girando'); el.style.opacity = 0; el.style.transform = ''; ocupado = false; }, 1200);
       }, { passive: true });
     })();
@@ -6210,6 +6362,681 @@ var IMP = (function () {
       })
       .lfPainel();
   });
+</script>
+<script>
+/* ============================================================
+   TAREFAS DO DIA (como o Microsoft To Do) e LISTA DE COMPRAS
+   Tudo aparece na hora (guardado no aparelho) e vai para o banco
+   em segundo plano. Sem internet, ou antes de rodar o
+   tarefas-compras.sql, fica no aparelho e sobe depois sozinho.
+   ============================================================ */
+var TC = (function () {
+  var TABS = ['tarefas', 'compras'];
+  var S = { tarefas: [], compras: [], listas: [], carregado: false, semTabela: false, semNet: false, erro: '' };
+  var V = { tar: 'dia', verConc: false, verCarrinho: true, det: null, apagar: false, comDet: null, comApagar: false, novaLista: false };
+  var SECOES = ['Hortifrúti', 'Açougue e peixaria', 'Frios e laticínios', 'Padaria', 'Mercearia', 'Bebidas', 'Congelados', 'Limpeza', 'Higiene', 'Pet', 'Outros'];
+  var ICO_SEC = { 'Hortifrúti': '🥬', 'Açougue e peixaria': '🥩', 'Frios e laticínios': '🧀', 'Padaria': '🥖', 'Mercearia': '🥫', 'Bebidas': '🥤',
+                  'Congelados': '🧊', 'Limpeza': '🧽', 'Higiene': '🧴', 'Pet': '🐾', 'Outros': '🛒' };
+  var REPETIR = [['', 'Não repete'], ['dia', 'Todo dia'], ['util', 'Dias úteis (seg a sex)'], ['semana', 'Toda semana'], ['mes', 'Todo mês'], ['ano', 'Todo ano']];
+  var SVG = {
+    sol: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    estrela: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
+    cal: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg>',
+    casa: '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+    lista: '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
+    mais: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    rep: '<svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>',
+    nota: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></svg>',
+    lixo: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15"/></svg>',
+    fechar: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    carrinho: '<svg viewBox="0 0 24 24"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11.5l2-8H6.2"/></svg>',
+    enviar: '<svg viewBox="0 0 24 24"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M16 6l-4-4-4 4M12 2v14"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+  };
+
+  // ---------------- utilidades ----------------
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  function isoDe(d) { return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+  function hoje() { return isoDe(new Date()); }
+  function dataDe(iso) { return new Date(iso + 'T12:00:00'); }
+  function somaDias(iso, n) { var d = dataDe(iso); d.setDate(d.getDate() + n); return isoDe(d); }
+  function difDias(iso) { return Math.round((dataDe(iso) - dataDe(hoje())) / 864e5); }
+  function agora() { return new Date().toISOString(); }
+  function novoId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+  }
+  function semAcento(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim(); }
+  function maiuscula(s) { s = String(s || '').trim(); return s.charAt(0).toUpperCase() + s.slice(1); }
+  var SEM = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'], MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function dataCurta(iso) {
+    var d = difDias(iso), dt = dataDe(iso);
+    if (d === 0) return 'Hoje'; if (d === 1) return 'Amanhã'; if (d === -1) return 'Ontem';
+    if (d > 1 && d < 7) return SEM[dt.getDay()].charAt(0).toUpperCase() + SEM[dt.getDay()].slice(1);
+    return SEM[dt.getDay()] + ', ' + dt.getDate() + ' ' + MES[dt.getMonth()] + (dt.getFullYear() !== new Date().getFullYear() ? ' ' + dt.getFullYear() : '');
+  }
+  function diaLongo() {
+    var t = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  function uid() { try { return BD.sessao() && BD.sessao().uid; } catch (e) { return null; } }
+  function chave(k) { return 'tc_' + k + '_' + (uid() || 'x'); }
+  function lerLS(k, p) { try { var v = JSON.parse(localStorage.getItem(chave(k)) || 'null'); return v === null ? p : v; } catch (e) { return p; } }
+  function gravarLS(k, v) { try { localStorage.setItem(chave(k), JSON.stringify(v)); } catch (e) {} }
+
+  // ---------------- guardar no aparelho e mandar para o banco ----------------
+  var COLS = {
+    tarefas: ['id', 'titulo', 'nota', 'lista', 'meu_dia', 'importante', 'vence', 'repetir', 'passos', 'concluida', 'concluida_em', 'ordem', 'criado_em', 'atualizado_em'],
+    compras: ['id', 'nome', 'qtd', 'secao', 'na_lista', 'comprado', 'vezes', 'criado_em', 'atualizado_em']
+  };
+  function fila() { var f = lerLS('fila', null); return f && f.up ? f : { up: { tarefas: {}, compras: {} }, del: { tarefas: [], compras: [] } }; }
+  function guardar() { gravarLS('dados', { tarefas: S.tarefas, compras: S.compras, listas: S.listas }); }
+  function limpo(tab, r) { var o = {}; COLS[tab].forEach(function (c) { o[c] = r[c] === undefined ? null : r[c]; }); return o; }
+  function gravar(tab, r) {                         // inclui ou muda: aparece na hora, vai para o banco depois
+    r.atualizado_em = agora();
+    var l = S[tab], i = l.findIndex(function (x) { return x.id === r.id; });
+    if (i >= 0) l[i] = r; else l.push(r);
+    var f = fila(); f.up[tab][r.id] = limpo(tab, r); gravarLS('fila', f);
+    guardar(); enviarLogo();
+  }
+  function apagar(tab, id) {
+    S[tab] = S[tab].filter(function (x) { return x.id !== id; });
+    var f = fila(); delete f.up[tab][id]; if (f.del[tab].indexOf(id) < 0) f.del[tab].push(id); gravarLS('fila', f);
+    guardar(); enviarLogo();
+  }
+  var tEnvio = null, enviando = false;
+  function enviarLogo() { clearTimeout(tEnvio); tEnvio = setTimeout(enviar, 400); }
+  function pendentes() { var f = fila(), n = 0; TABS.forEach(function (t) { n += Object.keys(f.up[t]).length + f.del[t].length; }); return n; }
+  async function enviar() {
+    if (enviando || !uid() || !window.BD || !BD.rest) return;
+    enviando = true;
+    try {
+      for (var k = 0; k < TABS.length; k++) {
+        var tab = TABS[k], f = fila(), ups = Object.keys(f.up[tab]).map(function (id) { return f.up[tab][id]; });
+        if (ups.length) {
+          var u = uid();
+          await BD.rest('POST', tab + '?on_conflict=id', ups.map(function (r) { var o = JSON.parse(JSON.stringify(r)); o.user_id = u; return o; }),
+                        { Prefer: 'resolution=merge-duplicates,return=minimal' });
+          var f2 = fila();                            // só tira da fila o que não mudou enquanto enviava
+          ups.forEach(function (r) { var a = f2.up[tab][r.id]; if (a && a.atualizado_em === r.atualizado_em) delete f2.up[tab][r.id]; });
+          gravarLS('fila', f2);
+        }
+        var dels = fila().del[tab].slice();
+        if (dels.length) {
+          for (var i = 0; i < dels.length; i += 80) await BD.rest('DELETE', tab + '?id=in.(' + dels.slice(i, i + 80).join(',') + ')');
+          var f3 = fila(); f3.del[tab] = f3.del[tab].filter(function (id) { return dels.indexOf(id) < 0; }); gravarLS('fila', f3);
+        }
+      }
+      S.semTabela = false; S.semNet = false; S.erro = '';
+    } catch (e) { tratarErro(e); }
+    enviando = false;
+    pintarAviso();
+  }
+  function tratarErro(e) {
+    var m = (e && e.message) || String(e);
+    if (e instanceof TypeError || /internet|demorou/i.test(m)) { S.semNet = true; return; }
+    if (/tabelas|does not exist|Could not find/i.test(m)) { S.semTabela = true; return; }
+    if (e && e.login) { S.erro = 'Entre com o seu e-mail e senha para salvar no banco.'; return; }
+    S.erro = m;
+  }
+  function trocouConta() {                       // saiu e entrou com outra conta: não mistura os dados
+    if (S.uid === uid()) return;
+    S.uid = uid(); S.carregado = false; S.tarefas = []; S.compras = []; S.listas = []; S.semTabela = false; S.erro = '';
+  }
+  async function carregar() {
+    if (!uid()) return;
+    trocouConta();
+    var d = lerLS('dados', null);
+    if (d && !S.carregado) { S.tarefas = d.tarefas || []; S.compras = d.compras || []; S.listas = d.listas || []; S.carregado = true; redesenhar(); }
+    if (!window.BD || !BD.rest) return;
+    try {
+      var srv = {};
+      for (var k = 0; k < TABS.length; k++) {
+        var r = await BD.rest('GET', TABS[k] + '?select=*&order=criado_em.asc&limit=5000');
+        srv[TABS[k]] = Array.isArray(r.j) ? r.j : [];
+      }
+      var f = fila();
+      TABS.forEach(function (tab) {
+        var m = {};
+        srv[tab].forEach(function (x) { delete x.user_id; m[x.id] = x; });
+        Object.keys(f.up[tab]).forEach(function (id) { m[id] = f.up[tab][id]; });
+        f.del[tab].forEach(function (id) { delete m[id]; });
+        S[tab] = Object.keys(m).map(function (id) { return m[id]; });
+      });
+      try {
+        var a = await BD.rest('GET', 'ajustes?select=valor&chave=eq.tarefas_listas');
+        if (Array.isArray(a.j) && a.j[0] && Array.isArray(a.j[0].valor)) S.listas = a.j[0].valor;
+      } catch (e) {}
+      S.carregado = true; S.semTabela = false; S.semNet = false; S.erro = '';
+      guardar();
+      if (pendentes()) enviar();
+    } catch (e) { tratarErro(e); S.carregado = true; if (S.semTabela && pendentes() === 0 && !d) { S.tarefas = []; S.compras = []; } }
+    redesenhar();
+  }
+  function gravarListas() {
+    guardar();
+    if (!window.BD || !BD.rest || !uid()) return;
+    BD.rest('POST', 'ajustes?on_conflict=user_id,chave', [{ user_id: uid(), chave: 'tarefas_listas', valor: S.listas, atualizado_em: agora() }],
+            { Prefer: 'resolution=merge-duplicates,return=minimal' }).catch(function () {});
+  }
+  addEventListener('online', function () { if (pendentes()) enviar(); });
+  setInterval(function () { if (pendentes() && navigator.onLine !== false) enviar(); }, 30000);
+
+  // ================================================================
+  //  TAREFAS
+  // ================================================================
+  function vazia(campos) {
+    var t = { id: novoId(), titulo: '', nota: '', lista: '', meu_dia: null, importante: false, vence: null, repetir: '', passos: [],
+              concluida: false, concluida_em: null, ordem: Date.now(), criado_em: agora(), atualizado_em: agora() };
+    Object.keys(campos || {}).forEach(function (k) { t[k] = campos[k]; });
+    return t;
+  }
+  function noMeuDia(t) { return t.meu_dia === hoje(); }
+  function listasTodas() {
+    var s = S.listas.slice();
+    S.tarefas.forEach(function (t) { if (t.lista && s.indexOf(t.lista) < 0) s.push(t.lista); });
+    return s;
+  }
+  var VISTAS = {
+    dia: { nome: 'Meu dia', ico: 'sol', filtro: function (t) { return noMeuDia(t); }, novo: function () { return { meu_dia: hoje() }; } },
+    imp: { nome: 'Importantes', ico: 'estrela', filtro: function (t) { return t.importante; }, novo: function () { return { importante: true }; } },
+    plan: { nome: 'Planejadas', ico: 'cal', filtro: function (t) { return !!t.vence; }, novo: function () { return { vence: hoje() }; } },
+    todas: { nome: 'Tarefas', ico: 'casa', filtro: function (t) { return !t.lista; }, novo: function () { return {}; } }
+  };
+  function vista() {
+    if (VISTAS[V.tar]) return VISTAS[V.tar];
+    var nome = V.tar.slice(2);
+    return { nome: nome, ico: 'lista', lista: true, filtro: function (t) { return t.lista === nome; }, novo: function () { return { lista: nome }; } };
+  }
+  function contar(vk) {
+    var f = VISTAS[vk] ? VISTAS[vk].filtro : function (t) { return t.lista === vk.slice(2); };
+    return S.tarefas.filter(function (t) { return !t.concluida && f(t); }).length;
+  }
+  function ordenar(a, b) { return (b.ordem || 0) - (a.ordem || 0); }
+  function proxData(iso, rep) {
+    var d = dataDe(iso);
+    if (rep === 'dia') d.setDate(d.getDate() + 1);
+    else if (rep === 'util') { do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6); }
+    else if (rep === 'semana') d.setDate(d.getDate() + 7);
+    else if (rep === 'mes') { var dia = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(dia, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }
+    else if (rep === 'ano') d.setFullYear(d.getFullYear() + 1);
+    return isoDe(d);
+  }
+  function concluir(t, ok) {
+    t.concluida = ok; t.concluida_em = ok ? agora() : null;
+    gravar('tarefas', t);
+    if (ok && t.repetir) {                       // tarefa que repete: já cria a próxima
+      var base = t.vence || hoje(), prox = proxData(base, t.repetir);
+      while (prox < hoje()) prox = proxData(prox, t.repetir);
+      if (prox === base) prox = proxData(prox, t.repetir);
+      gravar('tarefas', vazia({ titulo: t.titulo, nota: t.nota, lista: t.lista, importante: t.importante, vence: prox, repetir: t.repetir,
+                                passos: (t.passos || []).map(function (p) { return { t: p.t, ok: false }; }),
+                                meu_dia: prox === hoje() && t.meu_dia ? hoje() : null }));
+      t.repetir = ''; gravar('tarefas', t);       // a concluída não repete mais (quem repete é a nova)
+    }
+  }
+  function chipVence(t) {
+    if (!t.vence) return '';
+    var d = difDias(t.vence), cls = t.concluida ? '' : d < 0 ? ' venc' : d === 0 ? ' hoje' : '';
+    return '<span class="tc-m' + cls + '">' + SVG.cal + (d < 0 && !t.concluida ? 'Atrasada, ' + dataCurta(t.vence).toLowerCase() : dataCurta(t.vence)) + '</span>';
+  }
+  function linhaTarefa(t, emVista) {
+    var meta = [];
+    if (emVista !== 'dia' && noMeuDia(t)) meta.push('<span class="tc-m">' + SVG.sol + 'Meu dia</span>');
+    if (t.lista && emVista !== 'l:' + t.lista) meta.push('<span class="tc-m">' + SVG.lista + esc(t.lista) + '</span>');
+    var ps = t.passos || [];
+    if (ps.length) meta.push('<span class="tc-m">' + ps.filter(function (p) { return p.ok; }).length + ' de ' + ps.length + '</span>');
+    var cv = chipVence(t); if (cv) meta.push(cv);
+    if (t.repetir) meta.push('<span class="tc-m">' + SVG.rep + '</span>');
+    if (t.nota) meta.push('<span class="tc-m">' + SVG.nota + 'Anotação</span>');
+    return '<div class="tc-it' + (t.concluida ? ' feito' : '') + '" data-id="' + t.id + '">' +
+      '<button type="button" class="tc-ck" data-ac="ck" aria-label="' + (t.concluida ? 'Desmarcar' : 'Concluir') + ' ' + esc(t.titulo) + '">' + SVG.check + '</button>' +
+      '<button type="button" class="tc-tx" data-ac="abrir"><b>' + esc(t.titulo) + '</b>' + (meta.length ? '<small>' + meta.join('') + '</small>' : '') + '</button>' +
+      '<button type="button" class="tc-st' + (t.importante ? ' on' : '') + '" data-ac="st" aria-label="' + (t.importante ? 'Tirar de importantes' : 'Marcar como importante') + '">' + SVG.estrela + '</button></div>';
+  }
+  function grupoPlan(t) {
+    var d = difDias(t.vence);
+    return d < 0 ? 'Atrasadas' : d === 0 ? 'Hoje' : d === 1 ? 'Amanhã' : d < 7 ? 'Nos próximos 7 dias' : 'Mais tarde';
+  }
+  function desenharTarefas() {
+    var el = $('vTar'); if (!el) return;
+    if (!el.firstChild) montarTarefas(el);
+    var vk = V.tar, vs = vista();
+    if (!VISTAS[vk] && listasTodas().indexOf(vk.slice(2)) < 0) { V.tar = 'dia'; vk = 'dia'; vs = vista(); }
+    // chips das listas
+    var chips = Object.keys(VISTAS).map(function (k) { return [k, VISTAS[k].nome, VISTAS[k].ico]; })
+      .concat(listasTodas().map(function (n) { return ['l:' + n, n, 'lista']; }));
+    $('tcListas').innerHTML = chips.map(function (c) {
+      var n = contar(c[0]);
+      return '<button type="button" data-v="' + esc(c[0]) + '" class="' + (c[0] === vk ? 'on' : '') + ' tc-v-' + c[2] + '">' + SVG[c[2]] + '<span>' + esc(c[1]) + '</span>' + (n ? '<em>' + n + '</em>' : '') + '</button>';
+    }).join('') + (V.novaLista
+      ? '<span class="tc-nl"><input id="tcNomeLista" maxlength="40" placeholder="Nome da lista" autocomplete="off"><button type="button" data-ac="criarLista">Criar</button></span>'
+      : '<button type="button" class="tc-addl" data-ac="novaLista">' + SVG.mais + '<span>Nova lista</span></button>');
+    // cabeçalho
+    $('tcTit').innerHTML = '<span class="tc-ico tc-v-' + vs.ico + '">' + SVG[vs.ico] + '</span><div><h2>' + esc(vs.nome) + '</h2><small>' +
+      (vk === 'dia' ? (function (n) { return n ? n + (n === 1 ? ' tarefa' : ' tarefas') + ' para hoje' : 'Planeje o seu dia'; })(contar('dia')) : vk === 'imp' ? 'As que você marcou com estrela' : vk === 'plan' ? 'Com data para fazer' : vs.lista ? 'Sua lista' : 'Tarefas sem lista') + '</small></div>' +
+      (vs.lista ? '<button type="button" class="tc-mini" data-ac="apagarLista">' + (V.apagarLista ? 'Toque de novo para apagar a lista e as tarefas dela' : 'Apagar lista') + '</button>' : '');
+    $('tcNovo').placeholder = vk === 'dia' ? 'Tarefa para hoje' : vs.lista ? 'Adicionar em ' + vs.nome : 'Adicionar tarefa';
+    // itens
+    var todos = S.tarefas.filter(vs.filtro), abertos = todos.filter(function (t) { return !t.concluida; }).sort(ordenar),
+        feitas = todos.filter(function (t) { return t.concluida; }).sort(function (a, b) { return (b.concluida_em || '') < (a.concluida_em || '') ? -1 : 1; });
+    var h = '';
+    if (vk === 'plan') {
+      abertos.sort(function (a, b) { return a.vence < b.vence ? -1 : a.vence > b.vence ? 1 : ordenar(a, b); });
+      var g = null;
+      abertos.forEach(function (t) { var gg = grupoPlan(t); if (gg !== g) { g = gg; h += '<div class="tc-gr">' + gg + '</div>'; } h += linhaTarefa(t, vk); });
+    } else h += abertos.map(function (t) { return linhaTarefa(t, vk); }).join('');
+    if (vk === 'dia') {                           // sugestões: vencem hoje ou atrasadas e ainda não estão no Meu dia
+      var sug = S.tarefas.filter(function (t) { return !t.concluida && !noMeuDia(t) && t.vence && t.vence <= hoje(); })
+        .sort(function (a, b) { return a.vence < b.vence ? -1 : 1; });
+      if (sug.length) h += '<div class="tc-gr">Para hoje e atrasadas <small>toque no ☀ para trazer para o Meu dia</small></div>' +
+        sug.map(function (t) { return linhaTarefa(t, vk).replace('class="tc-st', 'class="tc-sol" data-ac="sol" aria-label="Adicionar ao Meu dia">' + SVG.sol + '</button><button type="button" class="tc-st'); }).join('');
+    }
+    if (!abertos.length && !(vk === 'dia' && h)) {
+      h = '<div class="tc-vazio">' + (todos.length ? '<b>Tudo feito por aqui! 🎉</b>' :
+        vk === 'dia' ? '<b>Concentre-se no seu dia</b>Coloque aqui o que você quer fazer hoje. Amanhã a lista começa limpa e as que sobraram continuam nas outras listas.' :
+        vk === 'imp' ? '<b>Nenhuma tarefa importante</b>Toque na estrela de uma tarefa para ela aparecer aqui.' :
+        vk === 'plan' ? '<b>Nada com data</b>Tarefas com data para fazer aparecem aqui, separadas por dia.' :
+        '<b>Lista vazia</b>Escreva acima e toque em Enter para adicionar.') + '</div>' + h;
+    }
+    if (feitas.length) {
+      h += '<button type="button" class="tc-conc" data-ac="verConc"><span class="' + (V.verConc ? 'ab' : '') + '">›</span>Concluídas <em>' + feitas.length + '</em></button>';
+      if (V.verConc) h += feitas.slice(0, 60).map(function (t) { return linhaTarefa(t, vk); }).join('');
+    }
+    $('tcItens').innerHTML = h;
+    pintarAviso();
+    if (V.det) desenharDetalhe();
+  }
+  function montarTarefas(el) {
+    el.innerHTML = '<div class="tc-aviso" id="tcAviso" hidden></div>' +
+      '<div class="tc-listas" id="tcListas"></div>' +
+      '<div class="card tc-card"><div class="tc-tit" id="tcTit"></div>' +
+      '<form class="tc-add" id="tcForm" autocomplete="off"><span>' + SVG.mais + '</span><input id="tcNovo" maxlength="200" enterkeyhint="done" placeholder="Adicionar uma tarefa"><button type="submit">Adicionar</button></form>' +
+      '<div id="tcItens"></div></div>';
+    $('tcForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = $('tcNovo').value.trim(); if (!v) return;
+      gravar('tarefas', vazia(Object.assign({ titulo: v }, vista().novo())));
+      $('tcNovo').value = ''; desenharTarefas(); atualizarInicio();
+    });
+    el.addEventListener('click', cliqueTarefas);
+    el.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'tcNomeLista') { e.preventDefault(); criarLista(); } });
+  }
+  function achar(id) { return S.tarefas.find(function (t) { return t.id === id; }); }
+  function criarLista() {
+    var n = ($('tcNomeLista') && $('tcNomeLista').value || '').trim().replace(/\s+/g, ' ');
+    V.novaLista = false;
+    if (n && !VISTAS[n] && listasTodas().indexOf(n) < 0) { S.listas.push(n); gravarListas(); }
+    if (n) V.tar = 'l:' + (listasTodas().find(function (x) { return semAcento(x) === semAcento(n); }) || n);
+    desenharTarefas();
+    setTimeout(function () { var i = $('tcNovo'); if (i && innerWidth > 700) i.focus(); }, 0);
+  }
+  function cliqueTarefas(e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.v) { V.tar = b.dataset.v; V.verConc = false; V.apagarLista = false; V.novaLista = false; desenharTarefas(); subtitulo(); return; }
+    var ac = b.dataset.ac, it = b.closest('.tc-it'), t = it && achar(it.dataset.id);
+    if (ac === 'novaLista') { V.novaLista = true; desenharTarefas(); var i = $('tcNomeLista'); if (i) i.focus(); return; }
+    if (ac === 'criarLista') return criarLista();
+    if (ac === 'apagarLista') {
+      if (!V.apagarLista) { V.apagarLista = true; return desenharTarefas(); }
+      var nome = V.tar.slice(2);
+      S.tarefas.filter(function (x) { return x.lista === nome; }).forEach(function (x) { apagar('tarefas', x.id); });
+      S.listas = S.listas.filter(function (x) { return x !== nome; }); gravarListas();
+      V.tar = 'todas'; V.apagarLista = false; desenharTarefas(); atualizarInicio(); return;
+    }
+    if (ac === 'verConc') { V.verConc = !V.verConc; return desenharTarefas(); }
+    if (!t) return;
+    if (ac === 'ck') {
+      if (!t.concluida) { it.classList.add('feito', 'pulo'); setTimeout(function () { concluir(t, true); desenharTarefas(); atualizarInicio(); }, 260); }
+      else { concluir(t, false); desenharTarefas(); atualizarInicio(); }
+      return;
+    }
+    if (ac === 'st') { t.importante = !t.importante; gravar('tarefas', t); return desenharTarefas(); }
+    if (ac === 'sol') { t.meu_dia = hoje(); gravar('tarefas', t); desenharTarefas(); atualizarInicio(); return; }
+    if (ac === 'abrir') { V.det = t.id; V.apagar = false; desenharDetalhe(); }
+  }
+
+  // ---------- detalhe da tarefa (janela) ----------
+  function fundo() {
+    var f = $('tcFundo');
+    if (!f) {
+      f = document.createElement('div'); f.id = 'tcFundo'; f.setAttribute('role', 'dialog'); f.setAttribute('aria-modal', 'true');
+      f.innerHTML = '<div id="tcCaixa"></div>'; document.body.appendChild(f);
+      f.addEventListener('click', function (e) { if (e.target === f) fecharDet(); else cliqueDet(e); });
+      f.addEventListener('change', mudouDet);
+      f.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') return fecharDet();
+        if (e.key === 'Enter' && e.target.id === 'tdPasso') { e.preventDefault(); addPasso(); }
+        if (e.key === 'Enter' && e.target.id === 'tdTit') { e.preventDefault(); e.target.blur(); }
+      });
+    }
+    return f;
+  }
+  function fecharDet() { var f = $('tcFundo'); if (f) f.classList.remove('ve'); V.det = null; V.comDet = null; document.body.classList.remove('tc-trava'); }
+  function desenharDetalhe() {
+    var t = achar(V.det); if (!t) return fecharDet();
+    var f = fundo(), c = $('tcCaixa'), h0 = hoje(), noDia = noMeuDia(t);
+    var ativo = document.activeElement && document.activeElement.id;
+    var opLista = '<option value="">Tarefas</option>' + listasTodas().map(function (n) { return '<option' + (t.lista === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+    c.innerHTML = '<div class="td-topo"><button type="button" class="tc-ck' + (t.concluida ? ' on' : '') + '" data-ac="ck" aria-label="Concluir">' + SVG.check + '</button>' +
+      '<textarea id="tdTit" rows="1" maxlength="200" class="' + (t.concluida ? 'feito' : '') + '">' + esc(t.titulo) + '</textarea>' +
+      '<button type="button" class="tc-st' + (t.importante ? ' on' : '') + '" data-ac="st" aria-label="Importante">' + SVG.estrela + '</button>' +
+      '<button type="button" class="td-x" data-ac="fechar" aria-label="Fechar">' + SVG.fechar + '</button></div>' +
+      '<div class="td-passos">' + (t.passos || []).map(function (p, i) {
+        return '<div class="td-p' + (p.ok ? ' feito' : '') + '"><button type="button" class="tc-ck mini' + (p.ok ? ' on' : '') + '" data-ac="pck" data-i="' + i + '">' + SVG.check + '</button>' +
+          '<span>' + esc(p.t) + '</span><button type="button" class="td-px" data-ac="pdel" data-i="' + i + '" aria-label="Apagar passo">' + SVG.fechar + '</button></div>';
+      }).join('') + '<div class="td-p novo"><span class="td-pm">' + SVG.mais + '</span><input id="tdPasso" maxlength="120" placeholder="' + ((t.passos || []).length ? 'Próximo passo' : 'Adicionar passo') + '" enterkeyhint="done" autocomplete="off"></div></div>' +
+      '<div class="td-bloco"><button type="button" class="td-op' + (noDia ? ' on' : '') + '" data-ac="dia">' + SVG.sol + (noDia ? 'Está no Meu dia <small>tirar</small>' : 'Adicionar ao Meu dia') + '</button></div>' +
+      '<div class="td-bloco"><div class="td-lin">' + SVG.cal + '<span>Data para fazer</span>' +
+        '<input type="date" id="tdVence" value="' + (t.vence || '') + '"></div>' +
+        '<div class="td-rap">' + [['Hoje', h0], ['Amanhã', somaDias(h0, 1)], ['Próx. semana', proxSegunda()]].map(function (x) {
+          return '<button type="button" data-ac="vence" data-d="' + x[1] + '" class="' + (t.vence === x[1] ? 'on' : '') + '">' + x[0] + '</button>'; }).join('') +
+          (t.vence ? '<button type="button" data-ac="vence" data-d="">Sem data</button>' : '') + '</div>' +
+        '<div class="td-lin">' + SVG.rep + '<span>Repetir</span><select id="tdRep">' + REPETIR.map(function (r) { return '<option value="' + r[0] + '"' + (t.repetir === r[0] ? ' selected' : '') + '>' + r[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="td-lin">' + SVG.lista + '<span>Lista</span><select id="tdLista">' + opLista + '</select></div></div>' +
+      '<div class="td-bloco"><textarea id="tdNota" rows="3" maxlength="2000" placeholder="Adicionar anotação">' + esc(t.nota) + '</textarea></div>' +
+      '<div class="td-rod"><small>' + (t.concluida && t.concluida_em ? 'Concluída ' + dataCurta(t.concluida_em.slice(0, 10)).toLowerCase() : 'Criada ' + dataCurta((t.criado_em || agora()).slice(0, 10)).toLowerCase()) + '</small>' +
+      '<button type="button" class="td-del' + (V.apagar ? ' conf' : '') + '" data-ac="del">' + SVG.lixo + (V.apagar ? 'Toque de novo para excluir' : 'Excluir') + '</button></div>';
+    f.classList.add('ve'); document.body.classList.add('tc-trava');
+    autoAltura($('tdTit'));
+    if (ativo === 'tdPasso') $('tdPasso').focus();
+  }
+  function proxSegunda() { var d = dataDe(hoje()); do { d.setDate(d.getDate() + 1); } while (d.getDay() !== 1); return isoDe(d); }
+  function autoAltura(el) { if (!el) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+  function addPasso() {
+    var t = achar(V.det), i = $('tdPasso'), v = i && i.value.trim(); if (!t || !v) return;
+    t.passos = (t.passos || []).concat([{ t: v, ok: false }]); gravar('tarefas', t); desenharDetalhe(); desenharTarefas();
+    var n = $('tdPasso'); if (n) n.focus();
+  }
+  function cliqueDet(e) {
+    if (V.comDet) return cliqueComDet(e);
+    var b = e.target.closest('button'); if (!b) return;
+    var t = achar(V.det); if (!t) return;
+    var ac = b.dataset.ac;
+    if (ac !== 'del') V.apagar = false;
+    if (ac === 'fechar') return fecharDet();
+    if (ac === 'ck') concluir(t, !t.concluida);
+    else if (ac === 'st') { t.importante = !t.importante; gravar('tarefas', t); }
+    else if (ac === 'dia') { t.meu_dia = noMeuDia(t) ? null : hoje(); gravar('tarefas', t); }
+    else if (ac === 'vence') { t.vence = b.dataset.d || null; if (!t.vence) t.repetir = ''; gravar('tarefas', t); }
+    else if (ac === 'pck') { var p = t.passos[+b.dataset.i]; if (p) { p.ok = !p.ok; gravar('tarefas', t); } }
+    else if (ac === 'pdel') { t.passos.splice(+b.dataset.i, 1); gravar('tarefas', t); }
+    else if (ac === 'del') {
+      if (!V.apagar) { V.apagar = true; return desenharDetalhe(); }
+      apagar('tarefas', t.id); fecharDet(); desenharTarefas(); atualizarInicio(); return;
+    } else return;
+    desenharDetalhe(); desenharTarefas(); atualizarInicio();
+  }
+  function mudouDet(e) {
+    if (V.comDet) return mudouComDet(e);
+    var t = achar(V.det); if (!t) return;
+    var id = e.target.id, v = e.target.value;
+    if (id === 'tdTit') { v = v.replace(/\s+/g, ' ').trim(); if (!v) { e.target.value = t.titulo; return; } t.titulo = v; }
+    else if (id === 'tdVence') t.vence = v || null;
+    else if (id === 'tdRep') { t.repetir = v; if (v && !t.vence) t.vence = hoje(); }
+    else if (id === 'tdLista') t.lista = v;
+    else if (id === 'tdNota') t.nota = v;
+    else return;
+    gravar('tarefas', t); desenharTarefas();
+    if (id !== 'tdNota' && id !== 'tdTit') desenharDetalhe();
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'tdTit') autoAltura(e.target); });
+
+  // ================================================================
+  //  LISTA DE COMPRAS
+  // ================================================================
+  var REGRAS_SEC = [
+    [/agua sanitaria|alvejante|desinfetante|detergente|sabao|amaciante|esponja|papel toalha|saco de lixo|saco lixo|vassoura|rodo|multiuso|limpa|cloro|lustra moveis|veja|pano de chao|pano de prato|inseticida|lava roupa|tira manchas|bom ar|odorizador/, 'Limpeza'],
+    [/papel higienico|shampoo|xampu|condicionador|sabonete|pasta de dente|creme dental|escova de dente|desodorante|fio dental|absorvente|fralda|cotonete|barbeador|lamina|aparelho de barbear|protetor solar|hidratante|algodao|enxaguante|lenco umedecido/, 'Higiene'],
+    [/racao|areia de gato|areia sanitaria|petisco|sache/, 'Pet'],
+    [/batata frita|sorvete|pizza|lasanha|hamburguer|nuggets|congelad|polpa|empanado|picole|pao de queijo/, 'Congelados'],
+    [/leite condensado|creme de leite|leite de coco|leite em po|massa de tomate|molho de tomate|extrato de tomate|pao de forma|batata palha|milho verde em lata|doce de leite/, 'Mercearia'],
+    [/peito de peru|presunto|queijo|mussarela|muçarela|mucarela|requeijao|iogurte|manteiga|margarina|leite|salame|mortadela|nata|bacon|salsicha|ovo|cream cheese|ricota|coalhada/, 'Frios e laticínios'],
+    [/carne|frango|peito|coxa|sobrecoxa|asa|linguica|peixe|patinho|alcatra|picanha|costela|moida|file|porco|lombo|pernil|tilapia|salmao|camarao|bisteca|acem|musculo|cupim|maminha|fraldinha|contra file|coxao|almondega|figado|coracao/, 'Açougue e peixaria'],
+    [/pao|bolo|torrada|bisnaguinha|rosca|croissant|sonho|baguete/, 'Padaria'],
+    [/agua|refrigerante|refri|suco|cerveja|vinho|energetico|coca|guarana|isotonico|espumante|whisky|vodka|cachaca|kombucha/, 'Bebidas'],
+    [/banana|maca|laranja|limao|tomate|cebola|alho|batata|cenoura|alface|fruta|verdura|legume|mamao|uva|abacate|pepino|pimentao|abobrinha|abobora|brocolis|couve|morango|melancia|melao|abacaxi|manga|chuchu|beterraba|mandioca|aipim|rucula|repolho|cheiro verde|salsinha|cebolinha|coentro|gengibre|kiwi|pera|ameixa|maracuja|goiaba|espinafre|milho verde|vagem|berinjela|quiabo|inhame|batata doce|salada|ovo caipira/, 'Hortifrúti'],
+    [/arroz|feijao|macarrao|acucar|sal|oleo|azeite|cafe|farinha|molho|extrato|milho|ervilha|atum|sardinha|biscoito|bolacha|aveia|granola|achocolatado|fermento|tempero|vinagre|maionese|ketchup|catchup|mostarda|cereal|chocolate|pipoca|cha|gelatina|lentilha|grao de bico|amendoim|castanha|tapioca|cuscuz|fuba|massa|miojo|nescau|adocante|mel|geleia|azeitona|palmito|caldo|amido|maisena|pao de forma|creme de avela|doce|bala|chiclete|salgadinho|batata palha|farofa/, 'Mercearia']
+  ];
+  function adivinharSecao(nome) {
+    var n = ' ' + semAcento(nome).replace(/[^a-z0-9]+/g, ' ') + ' ';
+    for (var i = 0; i < REGRAS_SEC.length; i++) {             // a palavra tem que começar ali ("cerveja" não é "veja")
+      if (new RegExp(' (?:' + REGRAS_SEC[i][0].source + ')').test(n)) return REGRAS_SEC[i][1];
+    }
+    return 'Outros';
+  }
+  // "2 leite", "leite 2", "1kg de carne", "6 ovos" → { nome, qtd }
+  function lerItem(txt) {
+    txt = String(txt || '').replace(/\s+/g, ' ').trim();
+    var qtd = '', m;
+    if ((m = txt.match(/^(\d+(?:[.,]\d+)?\s?(?:kg|g|gr|l|lt|ml|un|und|unid|cx|pct|pacotes?|caixas?|latas?|garrafas?|duzias?|dúzias?|x)?)\s+(?:de\s+)?(.+)$/i))) { qtd = m[1]; txt = m[2]; }
+    else if ((m = txt.match(/^(.+?)\s+(\d+(?:[.,]\d+)?\s?(?:kg|g|gr|l|lt|ml|un|und|unid|cx|pct|x)?)$/i))) { txt = m[1]; qtd = m[2]; }
+    return { nome: maiuscula(txt), qtd: qtd.replace(/\s+/g, ' ').trim().replace(/^(\d+) ?x$/i, '$1').replace(/^(\d+(?:[.,]\d+)?) (kg|g|gr|l|lt|ml)$/i, '$1$2') };
+  }
+  function itemPorNome(nome) { var n = semAcento(nome); return S.compras.find(function (x) { return semAcento(x.nome) === n; }); }
+  function adicionarCompra(txt) {
+    var it = lerItem(txt); if (!it.nome) return null;
+    var x = itemPorNome(it.nome);
+    if (x) {                                       // já existe: volta para a lista (ou só atualiza a quantidade)
+      var voltou = !x.na_lista || x.comprado;
+      if (voltou) { x.vezes = (x.vezes || 0) + 1; x.criado_em = agora(); }
+      if (it.qtd) x.qtd = it.qtd; else if (voltou) x.qtd = '';
+      x.na_lista = true; x.comprado = false;
+    } else {
+      x = { id: novoId(), nome: it.nome, qtd: it.qtd, secao: adivinharSecao(it.nome), na_lista: true, comprado: false, vezes: 1, criado_em: agora(), atualizado_em: agora() };
+    }
+    gravar('compras', x);
+    return x;
+  }
+  function naLista() { return S.compras.filter(function (x) { return x.na_lista; }); }
+  function faltam() { return naLista().filter(function (x) { return !x.comprado; }); }
+  function desenharCompras() {
+    var el = $('vCom'); if (!el) return;
+    if (!el.firstChild) montarCompras(el);
+    var lista = naLista(), falta = lista.filter(function (x) { return !x.comprado; }), carr = lista.filter(function (x) { return x.comprado; });
+    $('cmConta').innerHTML = falta.length ? '<b>' + falta.length + '</b> ' + (falta.length === 1 ? 'item' : 'itens') + ' para comprar' + (carr.length ? ' · ' + carr.length + ' no carrinho' : '') :
+      carr.length ? 'Tudo no carrinho! 🎉' : 'Nada faltando em casa';
+    $('cmEnviar').hidden = !falta.length;
+    var h = '';
+    if (!lista.length) h = '<div class="tc-vazio"><b>Sua lista está vazia</b>Escreva o que acabou em casa. Dá para pôr vários de uma vez, separados por vírgula: <i>arroz, 2 leite, detergente</i>.</div>';
+    var porSec = {};
+    falta.forEach(function (x) { var s = SECOES.indexOf(x.secao) >= 0 ? x.secao : 'Outros'; (porSec[s] = porSec[s] || []).push(x); });
+    SECOES.forEach(function (s) {
+      if (!porSec[s]) return;
+      h += '<div class="cm-sec"><span>' + ICO_SEC[s] + '</span>' + s + '<em>' + porSec[s].length + '</em></div>' +
+        porSec[s].sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }).map(linhaCompra).join('');
+    });
+    if (carr.length) {
+      h += '<div class="cm-carr"><button type="button" class="tc-conc" data-ac="verCarr"><span class="' + (V.verCarrinho ? 'ab' : '') + '">›</span>No carrinho <em>' + carr.length + '</em></button>' +
+        '<button type="button" class="tc-mini" data-ac="limpar">Terminei as compras</button></div>';
+      if (V.verCarrinho) h += carr.sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); }).map(linhaCompra).join('');
+    }
+    $('cmItens').innerHTML = h;
+    desenharSugestoes();
+    pintarAviso();
+    if (V.comDet) desenharComDet();
+  }
+  function linhaCompra(x) {
+    return '<div class="tc-it cm-it' + (x.comprado ? ' feito' : '') + '" data-id="' + x.id + '">' +
+      '<button type="button" class="tc-ck" data-ac="ck" aria-label="' + (x.comprado ? 'Tirar do carrinho' : 'Pôr no carrinho') + ' ' + esc(x.nome) + '">' + SVG.check + '</button>' +
+      '<button type="button" class="tc-tx" data-ac="abrir"><b>' + esc(x.nome) + '</b></button>' +
+      (x.qtd ? '<span class="cm-q">' + esc(x.qtd) + '</span>' : '') + '</div>';
+  }
+  function desenharSugestoes() {
+    var q = semAcento($('cmNovo') ? $('cmNovo').value.split(',').pop() : ''), el = $('cmSug');
+    var mem = S.compras.filter(function (x) { return !x.na_lista && (!q || semAcento(x.nome).indexOf(lerItemNome(q)) >= 0); });
+    mem.sort(function (a, b) { return (b.vezes || 0) - (a.vezes || 0) || a.nome.localeCompare(b.nome, 'pt-BR'); });
+    mem = mem.slice(0, q ? 8 : 18);
+    el.innerHTML = mem.length ? '<div class="cm-st">' + (q ? 'Já comprou antes' : 'Comprar de novo') + '</div><div class="cm-chips">' +
+      mem.map(function (x) { return '<button type="button" data-ac="readd" data-id="' + x.id + '">' + SVG.mais + esc(x.nome) + '</button>'; }).join('') + '</div>' : '';
+  }
+  function lerItemNome(q) { return semAcento(lerItem(q).nome); }
+  function montarCompras(el) {
+    el.innerHTML = '<div class="tc-aviso" id="cmAviso" hidden></div>' +
+      '<div class="card tc-card"><div class="tc-tit cm-tit"><span class="tc-ico tc-v-carrinho">' + SVG.carrinho + '</span><div><small id="cmConta"></small></div>' +
+      '<button type="button" class="tc-mini" id="cmEnviar" data-ac="enviar" hidden>' + SVG.enviar + 'Enviar</button></div>' +
+      '<form class="tc-add" id="cmForm" autocomplete="off"><span>' + SVG.mais + '</span><input id="cmNovo" maxlength="300" enterkeyhint="done" placeholder="O que acabou em casa?"><button type="submit">Adicionar</button></form>' +
+      '<div id="cmSug"></div><div id="cmItens"></div></div>';
+    $('cmForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = $('cmNovo').value; if (!v.trim()) return;
+      v.split(/[,;\n]+/).forEach(function (p) { if (p.trim()) adicionarCompra(p); });
+      $('cmNovo').value = ''; desenharCompras(); atualizarInicio(); subtitulo();
+    });
+    $('cmNovo').addEventListener('input', desenharSugestoes);
+    el.addEventListener('click', cliqueCompras);
+  }
+  function acharC(id) { return S.compras.find(function (x) { return x.id === id; }); }
+  function textoLista() {
+    var porSec = {}, l = faltam();
+    l.forEach(function (x) { (porSec[x.secao || 'Outros'] = porSec[x.secao || 'Outros'] || []).push(x); });
+    var t = '🛒 Lista de compras\n';
+    SECOES.forEach(function (s) {
+      if (!porSec[s]) return;
+      t += '\n' + s + ':\n' + porSec[s].map(function (x) { return '• ' + x.nome + (x.qtd ? ' (' + x.qtd + ')' : ''); }).join('\n') + '\n';
+    });
+    return t;
+  }
+  function cliqueCompras(e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var ac = b.dataset.ac, it = b.closest('.tc-it'), x = it && acharC(it.dataset.id);
+    if (ac === 'readd') {
+      var r = acharC(b.dataset.id);
+      if (r) { r.na_lista = true; r.comprado = false; r.qtd = ''; r.vezes = (r.vezes || 0) + 1; r.criado_em = agora(); gravar('compras', r); }
+      var inp = $('cmNovo'), partes = inp.value.split(','); partes.pop(); inp.value = partes.length ? partes.join(',') + ', ' : '';
+      desenharCompras(); atualizarInicio(); subtitulo(); return;
+    }
+    if (ac === 'verCarr') { V.verCarrinho = !V.verCarrinho; return desenharCompras(); }
+    if (ac === 'limpar') {
+      naLista().filter(function (y) { return y.comprado; }).forEach(function (y) { y.na_lista = false; y.comprado = false; gravar('compras', y); });
+      desenharCompras(); atualizarInicio(); return;
+    }
+    if (ac === 'enviar') {
+      var txt = textoLista();
+      if (navigator.share) { navigator.share({ text: txt }).catch(function () {}); return; }
+      try { navigator.clipboard.writeText(txt).then(function () { avisoRapido('Lista copiada. É só colar no WhatsApp.'); }); } catch (er) {}
+      return;
+    }
+    if (!x) return;
+    if (ac === 'ck') {
+      x.comprado = !x.comprado;
+      if (x.comprado) { it.classList.add('feito', 'pulo'); setTimeout(function () { gravar('compras', x); desenharCompras(); atualizarInicio(); subtitulo(); }, 240); }
+      else { gravar('compras', x); desenharCompras(); atualizarInicio(); subtitulo(); }
+      return;
+    }
+    if (ac === 'abrir') { V.comDet = x.id; V.comApagar = false; desenharComDet(); }
+  }
+  var rapidoAte = 0;
+  function avisoRapido(t) { var a = $('cmAviso'); if (!a) return; rapidoAte = Date.now() + 3000; a.hidden = false; a.className = 'tc-aviso ok'; a.textContent = t; setTimeout(pintarAviso, 3100); }
+  function desenharComDet() {
+    var x = acharC(V.comDet); if (!x) return fecharDet();
+    var f = fundo(), c = $('tcCaixa');
+    c.innerHTML = '<div class="td-topo"><button type="button" class="tc-ck' + (x.comprado ? ' on' : '') + '" data-ac="ck" aria-label="No carrinho">' + SVG.check + '</button>' +
+      '<textarea id="cdNome" rows="1" maxlength="120">' + esc(x.nome) + '</textarea>' +
+      '<button type="button" class="td-x" data-ac="fechar" aria-label="Fechar">' + SVG.fechar + '</button></div>' +
+      '<div class="td-bloco"><div class="td-lin"><span class="td-e">#</span><span>Quantidade</span><input id="cdQtd" maxlength="30" placeholder="ex.: 2, 1kg, 1 pacote" value="' + esc(x.qtd) + '"></div>' +
+      '<div class="td-lin">' + SVG.carrinho + '<span>Seção do mercado</span><select id="cdSec">' + SECOES.map(function (s) { return '<option' + (x.secao === s ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="td-rod"><small>Já entrou na lista ' + (x.vezes || 1) + (x.vezes > 1 ? ' vezes' : ' vez') + '</small>' +
+      '<button type="button" class="td-del" data-ac="tirar">Tirar da lista</button>' +
+      '<button type="button" class="td-del' + (V.comApagar ? ' conf' : '') + '" data-ac="del">' + SVG.lixo + (V.comApagar ? 'Toque de novo: esquecer o item' : 'Esquecer') + '</button></div>';
+    f.classList.add('ve'); document.body.classList.add('tc-trava');
+    autoAltura($('cdNome'));
+  }
+  function cliqueComDet(e) {
+    var b = e.target.closest('button'); if (!b) return;
+    var x = acharC(V.comDet); if (!x) return;
+    var ac = b.dataset.ac;
+    if (ac !== 'del') V.comApagar = false;
+    if (ac === 'fechar') return fecharDet();
+    if (ac === 'ck') { x.comprado = !x.comprado; gravar('compras', x); }
+    else if (ac === 'tirar') { x.na_lista = false; x.comprado = false; gravar('compras', x); fecharDet(); }
+    else if (ac === 'del') {
+      if (!V.comApagar) { V.comApagar = true; return desenharComDet(); }
+      apagar('compras', x.id); fecharDet();
+    } else return;
+    if (V.comDet) desenharComDet();
+    desenharCompras(); atualizarInicio(); subtitulo();
+  }
+  function mudouComDet(e) {
+    var x = acharC(V.comDet); if (!x) return;
+    var id = e.target.id, v = e.target.value;
+    if (id === 'cdNome') { v = maiuscula(v.replace(/\s+/g, ' ')); if (!v) { e.target.value = x.nome; return; } x.nome = v; }
+    else if (id === 'cdQtd') x.qtd = v.trim();
+    else if (id === 'cdSec') x.secao = v;
+    else return;
+    gravar('compras', x); desenharCompras();
+  }
+  document.addEventListener('input', function (e) { if (e.target.id === 'cdNome') autoAltura(e.target); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.target.id === 'cdNome' || e.target.id === 'cdQtd')) { e.preventDefault(); e.target.blur(); } });
+
+  // ================================================================
+  //  avisos, Início e ligação com o resto do app
+  // ================================================================
+  function pintarAviso() {
+    ['tcAviso', 'cmAviso'].forEach(function (id) {
+      var a = $(id); if (!a || (id === 'cmAviso' && Date.now() < rapidoAte)) return;
+      var n = pendentes(), t = '';
+      if (S.semTabela) t = 'Falta um passo no banco: rode o arquivo <b>tarefas-compras.sql</b> no SQL Editor do Supabase. Até lá, tudo fica guardado só neste aparelho e sobe sozinho depois.';
+      else if (S.semNet && n) t = 'Sem internet: ' + n + ' mudança' + (n > 1 ? 's' : '') + ' guardada' + (n > 1 ? 's' : '') + ' no aparelho. Sobe sozinho quando a conexão voltar.';
+      else if (S.erro && n) t = 'Não consegui salvar no banco: ' + esc(S.erro);
+      a.className = 'tc-aviso'; a.hidden = !t; a.innerHTML = t;
+    });
+  }
+  function cardInicio() {
+    return '<div class="card tc-hoje" id="tcHoje">' + conteudoInicio() + '</div>';
+  }
+  function conteudoInicio() {
+    var dia = S.tarefas.filter(function (t) { return !t.concluida && (noMeuDia(t) || (t.vence && t.vence <= hoje())); }).sort(function (a, b) { return (b.importante ? 1 : 0) - (a.importante ? 1 : 0) || ordenar(a, b); }),
+        nC = faltam().length;
+    return '<h3><span>Hoje</span><button type="button" class="btn" data-tc-ir="tarefas">tarefas</button></h3>' +
+      (dia.length ? dia.slice(0, 3).map(function (t) {
+        return '<div class="tc-it" data-id="' + t.id + '"><button type="button" class="tc-ck" data-tc-ck="' + t.id + '" aria-label="Concluir ' + esc(t.titulo) + '">' + SVG.check + '</button>' +
+          '<button type="button" class="tc-tx" data-tc-ir="tarefas"><b>' + esc(t.titulo) + '</b>' + (t.vence && t.vence < hoje() ? '<small><span class="tc-m venc">Atrasada</span></small>' : '') + '</button></div>';
+      }).join('') + (dia.length > 3 ? '<button type="button" class="tc-mais" data-tc-ir="tarefas">+ ' + (dia.length - 3) + ' tarefa' + (dia.length > 4 ? 's' : '') + '</button>' : '')
+        : '<button type="button" class="tc-mais" data-tc-ir="tarefas">' + SVG.sol + 'Nada no Meu dia. Toque para planejar o dia.</button>') +
+      '<button type="button" class="tc-comp" data-tc-ir="compras"><span>' + SVG.carrinho + '</span><b>Lista de compras</b><em>' +
+        (nC ? nC + (nC === 1 ? ' item' : ' itens') : 'vazia') + '</em></button>';
+  }
+  function atualizarInicio() { var c = $('tcHoje'); if (c) c.innerHTML = conteudoInicio(); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tc-ir],[data-tc-ck]'); if (!b) return;
+    if (b.dataset.tcCk) {
+      var t = achar(b.dataset.tcCk); if (!t) return;
+      b.closest('.tc-it').classList.add('feito', 'pulo');
+      setTimeout(function () { concluir(t, true); atualizarInicio(); }, 260); return;
+    }
+    if (b.dataset.tcIr === 'tarefas') V.tar = 'dia';
+    if (window.setAba) { setAba(b.dataset.tcIr); scrollTo(0, 0); }
+  });
+  function subtitulo() {
+    var a = document.body.getAttribute('data-aba'), s = $('subtitulo'); if (!s) return;
+    if (a === 'tarefas') s.textContent = diaLongo();
+    else if (a === 'compras') { var n = faltam().length; s.textContent = n ? n + (n === 1 ? ' item' : ' itens') + ' para comprar' : 'O que falta em casa'; }
+  }
+  function redesenhar() {
+    var a = document.body.getAttribute('data-aba');
+    if (a === 'tarefas') desenharTarefas();
+    if (a === 'compras') desenharCompras();
+    atualizarInicio(); subtitulo();
+  }
+  var ultDia = hoje();
+  setInterval(function () { if (hoje() !== ultDia) { ultDia = hoje(); redesenhar(); } }, 60000);   // virou o dia: Meu dia começa limpo
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && S.carregado) carregar(); });
+
+  function aba(a) {
+    if (a !== 'tarefas' && a !== 'compras') return;
+    trocouConta();
+    if (!S.carregado) { var d = lerLS('dados', null); if (d) { S.tarefas = d.tarefas || []; S.compras = d.compras || []; S.listas = d.listas || []; } }
+    if (a === 'tarefas') desenharTarefas(); else desenharCompras();
+    subtitulo();
+    carregar();
+  }
+  document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { if (!S.carregado) carregar(); }, 1200); });
+
+  return { aba: aba, carregar: carregar, cardInicio: cardInicio, subtitulo: subtitulo, _S: S, _int: { lerItem: lerItem, adivinharSecao: adivinharSecao, proxData: proxData } };
+})();
 </script>
 </body>
 </html>
