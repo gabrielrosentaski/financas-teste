@@ -63,6 +63,12 @@
 var OCULTO = (function () { try { return localStorage.getItem('bd_ocultar') === '1'; } catch (e) { return false; } })();
 var MASCARA = 'R$ •••••';
 // troca qualquer "R$ 1.234,56" de um texto pronto pela máscara (histórico, fila de envio…)
+// Investimento lançado como Saída (ex.: categoria "Investimento"): é dinheiro guardado, não gasto
+function ehInvest(tipo, cat) {
+  if (tipo !== 'Saída' && tipo !== 'Economia') return false;
+  var c = String(cat || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return /invest|aplicac|corretora|tesouro|previdencia|poupanca|\bcdb\b|\bacoes\b|cripto/.test(c);
+}
 function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.]+(,\d+)?/g, MASCARA) : t; }
 </script>
 <script>
@@ -912,6 +918,18 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     p.cxObj = aj.cxObj || {};
     p.cxZero = (aj.cxZero || {})[ano] || null;
     try { p.metaEco = metaEcoPainel(aj, porMes); } catch (e) { p.metaEco = null; }
+    // investido: Saída em categoria de investimento + Economia em caixinha de investimento (só o realizado)
+    p.inv = { m: zeros(), pend: zeros(), por: {} };
+    porMes.forEach(function (lst, i) {
+      lst.forEach(function (r) {
+        if (!ehInvest(r.tipo, r.categoria)) return;
+        var v = N(r.valor); if (!v) return;
+        if (ehPend(r.status)) { p.inv.pend[i] += v; return; }
+        p.inv.m[i] += v;
+        var nome = r.tipo === 'Economia' ? r.categoria : (String(r.subcategoria || '').trim() || r.categoria);
+        p.inv.por[nome] = p.inv.por[nome] || zeros(); p.inv.por[nome][i] += v;
+      });
+    });
     try { p.prev = previsao(porMes, ano, p.meses); } catch (e) { p.prev = null; }
     return p;
   }
@@ -938,7 +956,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     porMes.forEach(function (lst, i) {
       lst.forEach(function (r) {
         var v = N(r.valor); if (!v) return;
-        if (r.tipo === 'Economia' && r.categoria) out[ehPend(r.status) ? 'ecoPend' : 'eco'][i] += v;
+        if ((r.tipo === 'Economia' && r.categoria) || (r.tipo === 'Saída' && ehInvest(r.tipo, r.categoria))) out[ehPend(r.status) ? 'ecoPend' : 'eco'][i] += v;
         if (r.tipo !== 'Entrada') return;
         out.fontes.forEach(function (f) {
           if (f.cat === r.categoria && (!f.sub || f.sub === r.subcategoria)) f[ehPend(r.status) ? 'pend' : 'rec'][i] += v;
@@ -3501,6 +3519,7 @@ function olhosSenha(raiz) {
         <div class="card"><h3>Evolução do saldo</h3><div id="gSaldo"></div></div>
         <div class="card"><h3 id="tMetas">Metas de gasto</h3><div id="gMetas"></div></div>
         <div class="card"><h3><span>Caixinhas</span><button type="button" class="btn" id="verCx">abrir</button></h3><div id="gCaixinhas"></div></div>
+        <div class="card" id="cardInv"><h3><span id="tInv">Investido</span><span class="mini" id="invAno"></span></h3><div id="gInv"></div></div>
       </div>
       <div class="nota">Entradas, saídas e guardado: só valores realizados ("Pendente" fica em A receber / A pagar). Gastos por categoria: saídas pagas (sem a fatura) + parcelas do cartão. Toque num mês do gráfico mensal para filtrar. <span id="atualizado"></span></div>
     </div>
@@ -4348,6 +4367,30 @@ var IMP = (function () {
     return '<div class="comp ' + cls + '">' + (subiu ? '▲ +' : '▼ −') + txt + ' vs ' + MESES[periodo - 1] + '</div>';
   }
 
+  // Investido no mês (ou no ano) e no ano, com o % da renda e para onde foi
+  function gInv() {
+    var el = $('gInv'); if (!el) return;
+    var I = P.inv; if (!I) { $('cardInv').style.display = 'none'; return; }
+    var ano = soma(I.m), M = P.meses, i = periodo;
+    var v = i < 0 ? ano : I.m[i], renda = i < 0 ? soma(M.map(function (m) { return m.e; })) : M[i].e;
+    $('tInv').textContent = i < 0 ? 'Investido no ano' : 'Investido em ' + MESES_NOME[i].toLowerCase();
+    $('invAno').textContent = i < 0 ? '' : 'no ano: ' + R(ano);
+    if (!(ano > 0.004) && !(soma(I.pend) > 0.004)) { el.innerHTML = '<div class="vazio">Nada investido neste ano ainda. Lance como Saída na categoria Investimento ou como Economia numa caixinha de investimentos.</div>'; return; }
+    var pct = renda > 0.004 ? v / renda : 0, nomes = Object.keys(I.por).map(function (k) { return { n: k, v: i < 0 ? soma(I.por[k]) : I.por[k][i] }; })
+      .filter(function (x) { return x.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
+    var cmp = '';
+    if (i > 0) { var ant = I.m[i - 1], d = v - ant; cmp = Math.abs(d) < 0.005 ? '<div class="comp">= igual a ' + MESES[i - 1] + '</div>' : '<div class="comp ' + (d > 0 ? 'bom' : 'ruim') + '">' + (d > 0 ? '▲ +' : '▼ −') + R(Math.abs(d)) + ' vs ' + MESES[i - 1] + '</div>'; }
+    var media = ano / (P.mesAtual + 1);
+    el.innerHTML = '<div class="big">' + R(v) + '</div>' + cmp +
+      '<div class="rs-dois" style="margin-top:8px"><div><span class="mini">da renda ' + (i < 0 ? 'do ano' : 'do mês') + '</span><b>' + (renda > 0.004 ? Math.round(pct * 100) + '%' : '—') + '</b></div>' +
+      '<div><span class="mini">média por mês</span><b>' + R(media) + '</b></div></div>' +
+      spark(I.m, SERIES[2]) +
+      (nomes.length ? '<div style="margin-top:8px">' + nomes.slice(0, 5).map(function (x) {
+        return '<div class="rs-cat" style="margin-bottom:6px"><span>' + esc(x.n) + '</span><b>' + R(x.v) + '</b><div class="barra"><div style="width:' + (x.v / nomes[0].v * 100).toFixed(1) + '%;background:var(--eco)"></div></div></div>';
+      }).join('') + '</div>' : '') +
+      (I.pend[i < 0 ? P.mesAtual : i] > 0.004 ? '<div class="mini">E ainda ' + R(I.pend[i < 0 ? P.mesAtual : i]) + ' a investir (pendente).</div>' : '');
+  }
+
   // Pendentes do mês com o botão "Paguei"
   function gPend() {
     var i = mesRef(), lista = (P.pend || []).filter(function (x) { return x.mes === i; })
@@ -4396,7 +4439,7 @@ var IMP = (function () {
     gPrev(); gPend(); gMensal(); var tCat = matchMedia('(max-width:520px)').matches ? catVer : 'Saída';
     $('tGastos').textContent = tCat === 'Entrada' ? 'Entradas por categoria' : 'Gastos por categoria';
     [].forEach.call($('segCat').children, function (b) { b.classList.toggle('on', b.dataset.t === tCat); });
-    gDonut($('gGastos'), tCat === 'Entrada' ? P.catE : P.catS, tCat); gDonut($('gEntradas'), P.catE, 'Entrada'); gMaiores(); gSaldo(); gMetas(); gCaixinhas();
+    gDonut($('gGastos'), tCat === 'Entrada' ? P.catE : P.catS, tCat); gDonut($('gEntradas'), P.catE, 'Entrada'); gMaiores(); gSaldo(); gMetas(); gCaixinhas(); gInv();
   }
 
   function atualizarSubtitulo() {
@@ -7619,6 +7662,14 @@ var TC = (function () {
   .sm-nota { font-size:11px; color:var(--mudo); margin-top:8px; line-height:1.45; }
   .sm-card-ini .sm-tiles { margin-top:8px; }
   .sm-card-ini .rs-big { font-size:26px; }
+  .sm-inv { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; font-size:13px; color:var(--texto2); }
+  .sm-inv b { color:var(--eco); white-space:nowrap; }
+  .sm-guard .rs-big { color:var(--eco); }
+  .sm-meta { margin:10px 0 4px; }
+  .sm-meta .rs-cat { margin-bottom:4px; }
+  .sm-meta .rs-cat > span { white-space:normal; }
+  #gInv .big { font-size:28px; font-weight:bold; margin:2px 0; white-space:nowrap; }
+  #gInv svg { display:block; width:100%; height:34px; margin-top:10px; }
 </style>
 <script>
 /* RESUMO DA SEMANA: escolhe a semana (segunda a domingo) e mostra de onde entrou e para onde saiu o dinheiro. */
@@ -7646,12 +7697,14 @@ var SEM = (function () {
   }
   function ehResg(x) { return x.tipo === 'Entrada' && x.cat === RESG; }
   function pend(x) { return x.status === 'Pendente'; }
+  function inv(x) { return x.tipo === 'Saída' && ehInvest(x.tipo, x.cat); }
+  function gasto(x) { return (x.tipo === 'Saída' && !x.pgFatura && !inv(x)) || x.tipo === 'Cartão'; }
 
   // ---------- as contas da semana ----------
   // gasto = saídas pagas (sem o pagamento da fatura) + compras no cartão feitas na semana
   function contas(lst, ini) {
     var ok = lst.filter(function (x) { return !pend(x); });
-    var o = { ent: 0, sai: 0, ct: 0, fat: 0, gu: 0, rs: 0, dias: [], catS: {}, catE: {}, cx: {}, pendP: 0, pendR: 0, n: ok.length };
+    var o = { ent: 0, sai: 0, ct: 0, fat: 0, gu: 0, rs: 0, inv: 0, invCat: {}, dias: [], catS: {}, catE: {}, cx: {}, pendP: 0, pendR: 0, n: ok.length };
     for (var k = 0; k < 7; k++) o.dias.push({ iso: somaDias(ini, k), sai: 0, ct: 0, ent: 0 });
     function dia(x) { return o.dias[Math.round((dt(x.data) - dt(ini)) / 864e5)] || { sai: 0, ct: 0, ent: 0 }; }
     lst.forEach(function (x) {
@@ -7660,13 +7713,14 @@ var SEM = (function () {
       if (x.tipo === 'Cartão') { o.ct += v; d.ct += v; o.catS[x.cat || 'Sem categoria'] = (o.catS[x.cat || 'Sem categoria'] || 0) + v; }
       else if (x.tipo === 'Saída') {
         if (x.pgFatura) { o.fat += v; return; }
+        if (ehInvest(x.tipo, x.cat)) { o.inv += v; var ni = (x.sub || x.cat); o.invCat[ni] = (o.invCat[ni] || 0) + v; return; }
         o.sai += v; d.sai += v; o.catS[x.cat || 'Sem categoria'] = (o.catS[x.cat || 'Sem categoria'] || 0) + v;
       }
       else if (ehResg(x)) { o.rs += v; var c1 = x.sub || 'Caixinha'; o.cx[c1] = (o.cx[c1] || 0) - v; }
       else if (x.tipo === 'Entrada') { o.ent += v; d.ent += v; o.catE[x.cat || 'Sem categoria'] = (o.catE[x.cat || 'Sem categoria'] || 0) + v; }
       else if (x.tipo === 'Economia') { o.gu += v; var c2 = x.cat || 'Caixinha'; o.cx[c2] = (o.cx[c2] || 0) + v; }
     });
-    o.gasto = o.sai + o.ct; o.guL = o.gu - o.rs; o.bal = o.ent - o.gasto - o.guL;
+    o.gasto = o.sai + o.ct; o.guL = o.gu - o.rs; o.guardou = o.inv + o.guL; o.bal = o.ent - o.gasto - o.guardou;
     return o;
   }
   function dentro(lst, ini) { var fim = somaDias(ini, 6); return lst.filter(function (x) { return x.data >= ini && x.data <= fim; }); }
@@ -7701,7 +7755,8 @@ var SEM = (function () {
     var meta = ct ? esc(x.cat || '') + ' · ' + esc(x.cartao || 'Cartão') + (x.parcelas > 1 ? ' · ' + x.parcelas + 'x' : '')
              : (x.nota && x.sub ? esc(x.cat) + ' / ' + esc(x.sub) : x.sub ? esc(x.cat) : esc(x.tipo)) + (x.forma ? ' · ' + esc(x.forma) : '') + (pend(x) ? ' · <b>pendente</b>' : '');
     if (x.pgFatura) meta += ' · não entra no gasto';
-    var cls = x.pgFatura ? 'fat' : x.tipo === 'Entrada' ? (resg ? 'eco' : 'ent') : x.tipo === 'Economia' ? 'eco' : ct ? 'ct' : '';
+    if (inv(x) && !/invest/i.test(x.cat || '')) meta += ' · investimento';
+    var cls = x.pgFatura ? 'fat' : inv(x) ? 'eco' : x.tipo === 'Entrada' ? (resg ? 'eco' : 'ent') : x.tipo === 'Economia' ? 'eco' : ct ? 'ct' : '';
     var val = (x.tipo === 'Entrada' ? '+' : x.tipo === 'Economia' ? '' : '−') + R(x.valor);
     var ic = resg ? ico('Economia', x.sub) : ico(x.tipo, x.cat);
     return '<div class="sm-it" data-sm-it="' + k + '" role="button" tabindex="0" title="Toque para editar">' +
@@ -7719,7 +7774,7 @@ var SEM = (function () {
       var chave = tipoCat + ':' + c.n, aberto = S.catAberta === chave, det = '';
       if (aberto) {
         var its = lst.filter(function (x) {
-          if (pend(x) || x.pgFatura || ehResg(x)) return false;
+          if (pend(x) || x.pgFatura || ehResg(x) || inv(x)) return false;
           if ((x.cat || 'Sem categoria') !== c.n) return false;
           return tipoCat === 'E' ? x.tipo === 'Entrada' : (x.tipo === 'Saída' || x.tipo === 'Cartão');
         }).sort(function (a, b) { return b.valor - a.valor; });
@@ -7753,7 +7808,8 @@ var SEM = (function () {
         '<div><span class="mini"><i style="background:var(--sai)"></i>Saiu</span><b>' + RT(o.sai) + '</b><small>conta / dinheiro</small></div>' +
         '<div><span class="mini"><i style="background:var(--ct)"></i>Cartão</span><b>' + RT(o.ct) + '</b><small>compras feitas</small></div>' +
       '</div>' +
-      '<div class="sm-bal"><span>Balanço da semana<br><span class="mini">entrou − gastou' + (Math.abs(o.guL) > 0.004 ? (o.guL > 0 ? ' − guardou' : ' + tirou da caixinha') : '') + '</span></span><b class="' + (o.bal < -0.004 ? 'neg' : o.bal > 0.004 ? 'pos' : '') + '">' + (o.bal > 0.004 ? '+' : '') + R(o.bal) + '</b></div></div>';
+      (Math.abs(o.guardou) > 0.004 ? '<div class="sm-inv"><span>' + (o.guardou > 0 ? 'Guardou / investiu' : 'Tirou da caixinha') + (o.ent > 0.004 && o.guardou > 0 ? ' <span class="mini">· ' + Math.round(o.guardou / o.ent * 100) + '% do que entrou</span>' : '') + '</span><b>' + R(Math.abs(o.guardou)) + '</b></div>' : '') +
+      '<div class="sm-bal"><span>Balanço da semana<br><span class="mini">entrou − gastou' + (Math.abs(o.guardou) > 0.004 ? (o.guardou > 0 ? ' − guardou/investiu' : ' + tirou da caixinha') : '') + '</span></span><b class="' + (o.bal < -0.004 ? 'neg' : o.bal > 0.004 ? 'pos' : '') + '">' + (o.bal > 0.004 ? '+' : '') + R(o.bal) + '</b></div></div>';
 
     // 2) dia a dia
     var mx = Math.max.apply(null, o.dias.map(function (d) { return d.sai + d.ct; }).concat([0.01])), top = -1, topV = 0;
@@ -7780,12 +7836,8 @@ var SEM = (function () {
     var bE = barras(o.catE, a.catE, 'var(--ent)', true, 'E', c.lst);
     h += '<div class="card"><h3><span>De onde entrou</span><span class="mini">' + R(o.ent) + '</span></h3>' + (bE || '<div class="vazio">Nada entrou nesta semana.</div>') + '</div>';
 
-    // 5) caixinhas
-    var cxs = Object.keys(o.cx).filter(function (k) { return Math.abs(o.cx[k]) > 0.004; });
-    if (cxs.length) h += '<div class="card"><h3><span>Caixinhas</span><span class="mini">' + (o.guL >= 0 ? 'guardou ' + R(o.guL) : 'tirou ' + R(-o.guL)) + '</span></h3>' +
-      cxs.sort(function (x, y) { return Math.abs(o.cx[y]) - Math.abs(o.cx[x]); }).map(function (k) {
-        return '<div class="rs-cat"><span>' + icoHtml('Economia', k) + esc(k) + '</span><b style="color:' + (o.cx[k] >= 0 ? 'var(--eco)' : 'var(--neg)') + '">' + (o.cx[k] >= 0 ? '+' : '−') + R(Math.abs(o.cx[k])) + '</b></div>';
-      }).join('') + '</div>';
+    // 5) guardou / investiu (fora do gasto) + meta de economia
+    h += cardGuardou(o, a, c.lst);
 
     // 6) o que ainda falta na semana
     var pds = c.lst.filter(function (x) { return pend(x); }).sort(function (x, y) { return x.data < y.data ? -1 : 1; });
@@ -7795,12 +7847,12 @@ var SEM = (function () {
 
     // 7) tudo o que aconteceu
     var todos = c.lst.filter(function (x) { return !pend(x); });
-    var F = [['', 'Tudo'], ['G', 'Gastos'], ['E', 'Entradas'], ['X', 'Caixinhas']];
+    var F = [['', 'Tudo'], ['G', 'Gastos'], ['E', 'Entradas'], ['X', 'Guardado / investido']];
     var lst = todos.filter(function (x) {
       if (S.diaSel && x.data !== S.diaSel) return false;
-      if (S.filtro === 'G') return (x.tipo === 'Saída' && !x.pgFatura) || x.tipo === 'Cartão';
+      if (S.filtro === 'G') return gasto(x);
       if (S.filtro === 'E') return x.tipo === 'Entrada' && !ehResg(x);
-      if (S.filtro === 'X') return x.tipo === 'Economia' || ehResg(x);
+      if (S.filtro === 'X') return x.tipo === 'Economia' || ehResg(x) || inv(x);
       return true;
     });
     var dias = {}, ordem = [];
@@ -7810,14 +7862,51 @@ var SEM = (function () {
       (S.diaSel ? '<button type="button" class="btn" data-sm-dia="' + S.diaSel + '">ver a semana toda</button>' : '<span class="mini">' + todos.length + ' lançamento' + (todos.length === 1 ? '' : 's') + '</span>') + '</h3>' +
       '<div class="sm-filtro">' + F.map(function (f) { return '<button type="button" data-sm-f="' + f[0] + '" class="' + (S.filtro === f[0] ? 'on' : '') + '">' + f[1] + '</button>'; }).join('') + '</div>' +
       (ordem.length ? ordem.map(function (d) {
-        var g = soma(dias[d].filter(function (x) { return (x.tipo === 'Saída' && !x.pgFatura) || x.tipo === 'Cartão'; }).map(function (x) { return x.valor; }));
+        var g = soma(dias[d].filter(gasto).map(function (x) { return x.valor; }));
         var e = soma(dias[d].filter(function (x) { return x.tipo === 'Entrada' && !ehResg(x); }).map(function (x) { return x.valor; }));
         var dd = dt(d);
         return '<div class="sm-diaTit">' + DIAS_LONGO[dd.getDay()] + ', ' + dd.getDate() + ' de ' + MES[dd.getMonth()] + '<span>' + [e > 0.004 ? '+' + R(e) : '', g > 0.004 ? 'gastou ' + R(g) : ''].filter(String).join(' · ') + '</span></div>' +
           dias[d].map(function (x) { return linha(x, guardar(x)); }).join('');
       }).join('') : '<div class="vazio">' + (futuro ? 'Esta semana ainda não chegou.' : 'Nada lançado aqui.') + '</div>') +
-      '<div class="sm-nota">Semana de segunda a domingo. Gasto = saídas pagas + compras no cartão no dia da compra (o pagamento da fatura não conta de novo). Toque num lançamento para editar.</div></div>';
+      '<div class="sm-nota">Semana de segunda a domingo. Gasto = saídas pagas + compras no cartão no dia da compra (o pagamento da fatura não conta de novo). Investimento e caixinhas não contam como gasto. Toque num lançamento para editar.</div></div>';
     v.innerHTML = h;
+  }
+  // meta de economia da semana: % de cada renda configurada em Cadastros, só com a renda que entrou na semana
+  function metaSemana(lst) {
+    var fontes = (window.D && D.metaEco) || [];
+    if (!fontes.length) return null;
+    var deve = 0;
+    lst.forEach(function (x) {
+      if (pend(x) || x.tipo !== 'Entrada' || ehResg(x)) return;
+      fontes.forEach(function (f) { if (f.cat === x.cat && (!f.sub || f.sub === x.sub)) deve += x.valor * Number(f.pct) / 100; });
+    });
+    return { deve: deve };
+  }
+  function cardGuardou(o, a, lst) {
+    var linhas = [];
+    Object.keys(o.invCat).forEach(function (k) { linhas.push({ n: k, v: o.invCat[k], ic: ico('Saída', 'Investimento') || '📈' }); });
+    Object.keys(o.cx).forEach(function (k) { if (Math.abs(o.cx[k]) > 0.004) linhas.push({ n: k, v: o.cx[k], ic: ico('Economia', k), cx: true }); });
+    var mt = metaSemana(lst), dif = o.guardou - a.guardou;
+    if (!linhas.length && !(mt && mt.deve > 0.004)) return '';
+    linhas.sort(function (x, y) { return Math.abs(y.v) - Math.abs(x.v); });
+    var h = '<div class="card sm-guard"><h3><span>Guardou / investiu<br><span class="mini">não entra no gasto</span></span>' +
+      '<span class="mini">' + (o.ent > 0.004 && o.guardou > 0 ? Math.round(o.guardou / o.ent * 100) + '% do que entrou' : '') + '</span></h3>' +
+      '<div class="rs-big">' + (o.guardou < 0 ? '−' : '') + R(Math.abs(o.guardou)) + '</div>' +
+      (a.guardou > 0.004 || o.guardou > 0.004 ? '<div class="comp ' + (dif > 0.004 ? 'bom' : dif < -0.004 ? 'ruim' : '') + '">' +
+        (Math.abs(dif) < 0.005 ? '= igual à semana anterior' : (dif > 0 ? '▲ ' + R(dif) + ' a mais' : '▼ ' + R(-dif) + ' a menos') + ' que a semana anterior') + '</div>' : '');
+    if (mt && mt.deve > 0.004) {
+      var pc = o.guardou / mt.deve, bateu = o.guardou >= mt.deve - 0.004, cor = bateu ? 'var(--ok)' : pc >= 0.5 ? 'var(--alerta)' : 'var(--neg)';
+      h += '<div class="sm-meta"><div class="rs-cat"><span>Meta de economia: ' + R(mt.deve) + (bateu ? ' · batida 🎉' : ' · falta ' + R(mt.deve - Math.max(0, o.guardou))) + '</span><b style="color:' + cor + '">' + Math.max(0, Math.round(pc * 100)) + '%</b>' +
+        '<div class="barra"><div style="width:' + Math.max(0, Math.min(100, pc * 100)).toFixed(1) + '%;background:' + cor + '"></div></div></div>' +
+        '<div class="mini">a meta é o % de cada renda que você escolheu em Cadastros, só com o que entrou nesta semana</div></div>';
+    } else if (window.D && !(D.metaEco || []).length) {
+      h += '<div class="mini" style="margin:8px 0">Sem meta de economia. <button type="button" class="link" data-ir="cadastros">Definir em Cadastros ›</button></div>';
+    }
+    h += linhas.map(function (l) {
+      return '<div class="rs-cat"><span>' + (l.ic ? '<span class="ico-cat" aria-hidden="true">' + esc(l.ic) + '</span>' : '') + esc(l.n) + (l.cx ? ' <span class="mini">caixinha</span>' : '') + '</span>' +
+        '<b style="color:' + (l.v >= 0 ? 'var(--eco)' : 'var(--neg)') + '">' + (l.v >= 0 ? '+' : '−') + R(Math.abs(l.v)) + '</b></div>';
+    }).join('');
+    return h + '</div>';
   }
   function cabecalho(ini) {
     var prox = somaDias(ini, 7), lim = somaDias(segundaDe(hoje()), 28);
@@ -7836,6 +7925,7 @@ var SEM = (function () {
 
   document.addEventListener('click', function (e) {
     var v = $('vSem'); if (!v || !v.contains(e.target)) return;
+    var ir = e.target.closest('[data-ir]'); if (ir && window.setAba) return setAba(ir.dataset.ir);
     var b = e.target.closest('[data-sm-ir]');
     if (b) { var n = +b.dataset.smIr; return irPara(n === 0 ? segundaDe(hoje()) : somaDias(S.ini, n)); }
     if ((b = e.target.closest('[data-sm-dia]'))) { S.diaSel = S.diaSel === b.dataset.smDia ? null : b.dataset.smDia; desenhar(); if (S.diaSel && $('smTodos')) $('smTodos').scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
