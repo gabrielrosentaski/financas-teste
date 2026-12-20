@@ -829,7 +829,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       cts.forEach(function (ct) { if (ct.categoria === cat) v += parcela(ct, ano, i); });
       return v;
     }
-    p.catS = c['Saída'].map(function (k) { return { cat: k, m: MESES.map(function (_, i) { return gastoCat(k, i, false); }) }; });
+    // investimento não é gasto: fica fora dos gastos por categoria (aparece no card Investido)
+    p.catS = c['Saída'].filter(function (k) { return !ehInvest('Saída', k); }).map(function (k) { return { cat: k, m: MESES.map(function (_, i) { return gastoCat(k, i, false); }) }; });
     p.catE = c['Entrada'].filter(function (k) { return k !== RESG; }).map(function (k) {
       return { cat: k, m: porMes.map(function (lst) {
         return lst.reduce(function (s, r) { return s + (r.tipo === 'Entrada' && r.categoria === k && !ehPend(r.status) ? N(r.valor) : 0); }, 0);
@@ -846,7 +847,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     }
     porMes.forEach(function (lst, i) {
       lst.forEach(function (r) {
-        if (r.tipo !== 'Saída') return;
+        if (r.tipo !== 'Saída' || ehInvest(r.tipo, r.categoria)) return;
         var sub = String(r.subcategoria).trim();
         if (ehPend(r.status) || /fatura/i.test(sub)) return;
         var v = N(r.valor);
@@ -1906,6 +1907,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       else if (!ok(b.atual, c.atual)) dif.push('Caixinha ' + c.nome + ' (' + ano + '): planilha ' + moeda(c.atual) + ', banco ' + moeda(b.atual));
     });
     (pp.catS || []).forEach(function (c) {
+      if (ehInvest('Saída', c.cat)) return;   // no app, investimento não é gasto
       var b = pb.catS.filter(function (x) { return x.cat === c.cat; })[0];
       c.m.forEach(function (v, i) { if (!ok(b ? b.m[i] : 0, v)) dif.push('Gasto em ' + c.cat + ' de ' + MESES[i] + '/' + ano + ': planilha ' + moeda(N(v)) + ', banco ' + moeda(b ? b.m[i] : 0)); });
     });
@@ -4825,7 +4827,7 @@ var IMP = (function () {
     var cats = P.catS.map(function (c) { return { n:c.cat, v:c.m[i], a:i > 0 ? c.m[i - 1] : null }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
     var totG = soma(cats.map(function (c) { return c.v; }));
     h += '<div class="card"><h3><span>Onde mais gastou' + (i > 0 ? '<br><span class="mini">comparado com ' + MESES_NOME[i - 1].toLowerCase() + '</span>' : '') + '</span><span class="mini">total ' + R(totG) + '</span></h3>' +
-      (cats.length && Math.abs(totG - m.s) > 0.004 ? '<div class="mini" style="margin:-4px 0 8px">Aqui entram as parcelas do cartão da fatura do mês, sem o pagamento da fatura. Por isso não é igual às Saídas.</div>' : '') +
+      (cats.length && Math.abs(totG - m.s) > 0.004 ? '<div class="mini" style="margin:-4px 0 8px">Aqui entram as parcelas do cartão da fatura do mês, sem o pagamento da fatura e sem o investimento. Por isso não é igual às Saídas.</div>' : '') +
       (cats.length ? cats.slice(0, 3).map(function (c) {
         var vs = c.a === null ? '' : !(c.a > 0.004) ? '<span class="vs novo">novo</span>' : (function () { var d = (c.v - c.a) / c.a;
             return Math.abs(d) < 0.005 ? '<span class="vs">= ' + MESES[i - 1] + '</span>' : '<span class="vs ' + (d > 0 ? 'sobe' : 'desce') + '">' + (d > 0 ? '▲ ' : '▼ ') + Math.round(Math.abs(d) * 100) + '%</span>'; })();
