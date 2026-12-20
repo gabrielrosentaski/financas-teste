@@ -2010,7 +2010,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
 
   G.BD = {
     conf: conf, configurar: function (url, chave) { gravarLS(K_CFG, { url: String(url).trim().replace(/\/+$/, ''), chave: String(chave).trim() }); limparCache(); },
-    sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache, rest: rest,
+    sessao: sessao, entrar: entrar, sair: sair, limparCache: limparCache, rest: rest, token: token,
     cadastrar: cadastrar, recuperar: recuperar, trocarSenha: trocarSenha, temLink: temLink, lerLink: lerLink,
     padrao: function () { return !!(BANCO_PADRAO.url && BANCO_PADRAO.chave); },
     fixosListar: fixosListar, fixosGravar: fixosGravar, importarPlanilha: importarPlanilha,
@@ -2182,6 +2182,7 @@ function olhosSenha(raiz) {
       h = '<h2>Minha conta</h2><p>Conectado como <b>' + esc(s && s.email) + '</b>.</p>' + (BD.padrao() ? '' : '<p>Banco: ' + esc(c.url || '') + '</p>') +
           '<div class="botoes" style="flex-direction:column">' +
           '<button type="button" class="bSec" data-bd="fixos">Meus fixos (gastos e entradas de todo mês)</button>' +
+          '<button type="button" class="bSec" data-bd="avisos">🔔 Avisos no celular</button>' +
           '<button type="button" class="bSec" data-bd="novaSenha">Trocar minha senha</button>' +
           '<button type="button" class="bSec" data-bd="importar">Trazer os dados da planilha</button>' +
           '<button type="button" class="bSec" data-bd="config">Trocar o banco</button>' +
@@ -2268,6 +2269,7 @@ function olhosSenha(raiz) {
       return gravarFixos(l, null, '"' + nome + '" excluído.');
     }
     if (a === 'fechar') return fechar();
+    if (a === 'avisos') { if (window.avisosAbrir) window.avisosAbrir(); return; }
     if (a === 'config' || a === 'conta' || a === 'importar' || a === 'fixos' || a === 'login' || a === 'cadastro' || a === 'esqueci' || a === 'novaSenha') {
       var em = $('bdEmail'); if (em && em.value.trim()) gravar('bd_email', em.value.trim());
       return abrir(a);
@@ -3408,6 +3410,7 @@ function olhosSenha(raiz) {
     <div class="grupo">Organização</div>
       <button type="button" data-a="tarefas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg><span>Tarefas do dia</span></button>
       <button type="button" data-a="compras"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.5 12h11.5l2-8H6.2"/></svg><span>Lista de compras</span></button>
+      <button type="button" id="btnAvisos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>Avisos no celular</span></button>
     <div class="grupo">Ferramentas</div>
       <button type="button" data-a="importar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Importar extrato</span></button>
       <button type="button" data-a="cadastros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Cadastros</span></button>
@@ -6175,7 +6178,7 @@ var IMP = (function () {
   document.addEventListener('DOMContentLoaded', function () {
     setAba(lembrar('aba') || (innerWidth < 700 ? 'resumo' : 'painel'));
     $('abas').addEventListener('click', function (e) {
-      var b = e.target.closest('button'); if (!b) return;
+      var b = e.target.closest('button'); if (!b || !b.dataset.a) return;
       if (b.dataset.f !== undefined) {   // atalhos do menu (Gastos, Recebimentos, Cartões…) = lista já filtrada
         filtroL = b.dataset.f;
         document.querySelectorAll('#filtrosL button').forEach(function (x) { x.classList.toggle('on', x.dataset.f === filtroL); });
@@ -6390,6 +6393,300 @@ var IMP = (function () {
       })
       .lfPainel();
   });
+</script>
+<script>
+/* ============================================================
+ *  AVISOS NO CELULAR — resumo do dia com as tarefas com data e as contas pendentes.
+ *  Quem manda é o servidor (função "avisos" + relógio do banco, arquivo avisos.sql),
+ *  então o aviso chega mesmo com o app fechado. Aqui fica a janela para ligar os
+ *  avisos neste aparelho e escolher o horário e o que entra no resumo.
+ * ============================================================ */
+(function (G) {
+  'use strict';
+  var FUNCAO = 'avisos';
+  var K_CHAVE = 'bd_avisos_chave_v1';
+  var FUSO = 'America/Sao_Paulo';
+  try { FUSO = Intl.DateTimeFormat().resolvedOptions().timeZone || FUSO; } catch (e) {}
+  var PADRAO = { ligado: true, hora: '08:00', tarefas: true, contas: true, contas_antes: 1, receber: false };
+  var V = { pref: null, estado: null, semTabela: false, msg: null };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function z(n) { return (n < 10 ? '0' : '') + n; }
+  function erroTxt(e) { return e instanceof TypeError ? 'Sem conexão com o banco. Confira a internet.' : (e && e.message) || String(e); }
+  function semTabela(e) { return /ainda não tem as tabelas|does not exist|Could not find/i.test(erroTxt(e)); }
+  function quando(ts) {
+    if (!ts) return '';
+    var d = new Date(ts), h = new Date(), am = new Date(); am.setDate(am.getDate() + 1);
+    var dia = d.toDateString() === h.toDateString() ? 'hoje' : d.toDateString() === am.toDateString() ? 'amanhã'
+            : d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
+    return dia + ' às ' + z(d.getHours()) + ':' + z(d.getMinutes());
+  }
+
+  // ---------- tocou no aviso: abre na tela certa ----------
+  var IR = { inicio: 'resumo', tarefas: 'tarefas', pendentes: 'pendentes' };
+  var irPara = null;
+  try {
+    var m = /[?&]abrir=([a-z]+)/.exec(location.search);
+    if (m) { irPara = m[1]; history.replaceState(null, '', location.pathname); }
+  } catch (e) {}
+  function abrirTela(q) {
+    var sel = q === 'pendentes' ? '#abas button[data-f="Pendente"]' : '#abas button[data-a="' + (IR[q] || 'resumo') + '"]';
+    var b = document.querySelector(sel); if (b) b.click();
+  }
+
+  // ---------- banco e função ----------
+  async function funcao(acao) {
+    var c = BD.conf(), at = await BD.token(), r, j = null;
+    try {
+      r = await fetch(c.url.replace(/\/+$/, '') + '/functions/v1/' + FUNCAO, {
+        method: 'POST', headers: { apikey: c.chave, Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: JSON.stringify({ acao: acao }) });
+    } catch (e) {
+      throw new Error('Não consegui falar com a função "' + FUNCAO + '". Confira se ela foi criada no Supabase com esse nome exato (passo 2 do LEIA-ME) e a internet.');
+    }
+    try { j = await r.json(); } catch (e) {}
+    if (r.status === 404) throw new Error('A função "' + FUNCAO + '" ainda não existe no Supabase (passo 2 do LEIA-ME).');
+    if (!r.ok) throw new Error((j && (j.msg || j.message)) || ('A função "' + FUNCAO + '" respondeu com erro ' + r.status + '.'));
+    return j || {};
+  }
+  async function lerPref() {
+    var r = await BD.rest('GET', 'avisos_preferencias?select=ligado,hora,fuso,tarefas,contas,contas_antes,receber');
+    var p = (r.j || [])[0] || null;
+    if (p) p.hora = String(p.hora || '08:00').slice(0, 5);
+    return p;
+  }
+  async function gravarPref(p) {
+    var x = { ligado: !!p.ligado, hora: p.hora, fuso: FUSO, tarefas: !!p.tarefas, contas: !!p.contas, contas_antes: +p.contas_antes || 0, receber: !!p.receber };
+    await BD.rest('POST', 'avisos_preferencias?on_conflict=user_id', x, { Prefer: 'resolution=merge-duplicates,return=minimal' });
+    V.pref = Object.assign({}, x);
+  }
+  async function estado() {
+    try { var r = await BD.rest('POST', 'rpc/avisos_estado', {}); V.estado = r.j; } catch (e) { V.estado = null; }
+    return V.estado;
+  }
+
+  // ---------- avisos neste aparelho (Web Push) ----------
+  function ehIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function instalado() { return (G.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+  function suporta() { return 'serviceWorker' in navigator && 'PushManager' in G && 'Notification' in G; }
+  function deB64u(s) {
+    s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u;
+  }
+  function nomeAparelho() {
+    var u = navigator.userAgent;
+    var a = /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ? 'iPad' : /Android/.test(u) ? 'Android' :
+            /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Computador';
+    var b = /Edg\//.test(u) ? 'Edge' : /Chrome\//.test(u) && !/Chromium/.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : '';
+    return a + (b && !(a === 'iPhone' || a === 'iPad') ? ' · ' + b : '');
+  }
+  async function inscricaoAtual() {
+    if (!suporta()) return null;
+    var reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return null;
+    return reg.pushManager.getSubscription();
+  }
+  async function salvarInscricao(sub) {
+    var j = sub.toJSON();
+    await BD.rest('POST', 'avisos_aparelhos?on_conflict=user_id,endpoint',
+      { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, aparelho: nomeAparelho() },
+      { Prefer: 'resolution=merge-duplicates,return=minimal' });
+  }
+  async function ligarAvisos() {
+    if (!suporta()) throw new Error(ehIOS() ? 'Abra o app pelo ícone na Tela de Início para ligar os avisos.' : 'Este navegador não recebe avisos.');
+    var perm = Notification.permission;
+    if (perm !== 'granted') perm = await Notification.requestPermission();      // primeiro, ainda dentro do toque (o iPhone exige)
+    if (perm !== 'granted') throw new Error(perm === 'denied' ? 'BLOQUEADO' : 'Você não permitiu os avisos. Toque de novo e escolha "Permitir".');
+    var j = await funcao('preparar');
+    if (!j.chave) throw new Error('A função não devolveu a chave dos avisos. Tente de novo.');
+    var reg = await navigator.serviceWorker.ready;
+    var sub = await reg.pushManager.getSubscription();
+    if (sub && localStorage.getItem(K_CHAVE) !== j.chave) { try { await sub.unsubscribe(); } catch (e) {} sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: deB64u(j.chave) });
+    localStorage.setItem(K_CHAVE, j.chave);
+    await salvarInscricao(sub);
+    if (!V.pref) await gravarPref(Object.assign({}, PADRAO, lerForm() || {}));    // primeira vez: já agenda o resumo das 8h
+    else if (!V.pref.ligado) await gravarPref(Object.assign({}, V.pref, { ligado: true }));
+  }
+  async function desligarAvisos() {
+    var sub = await inscricaoAtual();
+    if (sub) {
+      var ep = sub.endpoint;
+      try { await sub.unsubscribe(); } catch (e) {}
+      await BD.rest('DELETE', 'avisos_aparelhos?endpoint=eq.' + encodeURIComponent(ep), undefined, { Prefer: 'return=minimal' });
+    }
+    localStorage.removeItem(K_CHAVE);
+  }
+  // ao sair da conta, este aparelho para de receber os avisos dessa conta
+  function prenderSair() {
+    if (!G.BD || !BD.sair || BD.sair._avisos) return;
+    var sairOrig = BD.sair;
+    BD.sair = function () {
+      try {
+        var s = BD.sessao(), c = BD.conf();
+        inscricaoAtual().then(function (sub) {
+          if (!sub) return;
+          if (s && c) fetch(c.url + '/rest/v1/avisos_aparelhos?endpoint=eq.' + encodeURIComponent(sub.endpoint),
+                            { method: 'DELETE', keepalive: true, headers: { apikey: c.chave, Authorization: 'Bearer ' + s.at } }).catch(function () {});
+          return sub.unsubscribe();
+        }).catch(function () {});
+        localStorage.removeItem(K_CHAVE);
+      } catch (e) {}
+      return sairOrig.apply(this, arguments);
+    };
+    BD.sair._avisos = true;
+  }
+
+  // ---------- a janela ----------
+  var HORAS = (function () { var l = []; for (var h = 5; h <= 22; h++) { l.push(z(h) + ':00'); l.push(z(h) + ':30'); } return l; })();
+  var ANTES = [[0, 'Só no dia do vencimento'], [1, '1 dia antes'], [2, '2 dias antes'], [3, '3 dias antes'], [5, '5 dias antes'], [7, '1 semana antes']];
+  function opcoes(lista, v) {
+    return lista.map(function (o) { var val = Array.isArray(o) ? o[0] : o, txt = Array.isArray(o) ? o[1] : o;
+      return '<option value="' + esc(val) + '"' + (String(val) === String(v) ? ' selected' : '') + '>' + esc(txt) + '</option>'; }).join('');
+  }
+  function lerForm() {
+    if (!$('avHora')) return null;
+    return { ligado: V.pref ? V.pref.ligado : true, hora: $('avHora').value, tarefas: $('avTar').checked, contas: $('avCont').checked,
+             contas_antes: +$('avAntes').value, receber: $('avRec').checked };
+  }
+  function linhaEstado(s) {
+    if (!s) return '';
+    if (!s.relogio) return '<div class="cx-aviso">⚠ O relógio do banco não está ligado. Rode o arquivo <b>avisos.sql</b> de novo no SQL Editor do Supabase.</div>';
+    if (!s.funcao_ligada) return '';
+    if (s.ultimo_status === 401) return '<div class="cx-aviso">⚠ A função recusou o relógio do banco (erro 401). No Supabase, abra <b>Edge Functions → avisos → Details</b> e desligue <b>Verify JWT</b>.</div>';
+    if (s.ultimo_status === 404) return '<div class="cx-aviso">⚠ O relógio não achou a função (erro 404). Confira se ela se chama exatamente <b>avisos</b>.</div>';
+    if (s.ultimo_status && (s.ultimo_status < 200 || s.ultimo_status >= 300)) return '<div class="cx-aviso">⚠ Na última vez, a função respondeu com erro ' + s.ultimo_status + (s.ultimo_texto ? ': ' + esc(s.ultimo_texto) : '') + '</div>';
+    var idade = s.ultima_chamada ? Date.now() - new Date(s.ultima_chamada) : 0;
+    if (s.ultimo_status === null && idade > 5 * 60000 && idade < 4 * 3600000) return '<div class="cx-aviso">⚠ O relógio chamou a função mas não teve resposta. Confira se a função <b>avisos</b> foi publicada.</div>';
+    return '';
+  }
+  async function blocoAparelho() {
+    var sub = null; try { sub = await inscricaoAtual(); } catch (e) {}
+    var ligado = !!sub && suporta() && Notification.permission === 'granted' && !!localStorage.getItem(K_CHAVE);
+    var s = V.estado, h;
+    if (!suporta()) {
+      h = ehIOS() && !instalado()
+        ? '<p><b>Para receber no iPhone:</b> abra este app pelo ícone na <b>Tela de Início</b> (no Safari: botão Compartilhar → Adicionar à Tela de Início). Precisa do iOS 16.4 ou mais novo. Depois volte aqui e toque em <b>Ligar os avisos</b>.</p>'
+        : '<p>Este navegador não recebe avisos. No iPhone, use o app instalado na Tela de Início (iOS 16.4 ou mais novo).</p>';
+      if (s && s.aparelhos) h += '<p>Já tem ' + s.aparelhos + ' aparelho(s) recebendo os avisos nesta conta.</p>';
+    } else if (Notification.permission === 'denied') {
+      h = '<p><b>🔕 Os avisos estão bloqueados neste aparelho.</b> ' + (ehIOS()
+        ? 'No iPhone: <b>Ajustes → Notificações → Finanças teste</b> → ligue <b>Permitir Notificações</b>. Depois toque em Ligar os avisos.'
+        : 'Libere as notificações deste site nas configurações do navegador (no cadeado ao lado do endereço) e toque em Ligar os avisos.') + '</p>' +
+        '<div class="botoes"><button type="button" class="bPri" data-av="ligar">Ligar os avisos</button></div>';
+    } else if (!ligado) {
+      h = '<p>O aviso chega mesmo com o app fechado. Toque no botão e escolha <b>Permitir</b>.' +
+          (s && s.aparelhos ? ' Já tem ' + s.aparelhos + ' aparelho(s) recebendo nesta conta.' : '') + '</p>' +
+          '<div class="botoes"><button type="button" class="bPri" data-av="ligar">🔔 Ligar os avisos neste aparelho</button></div>';
+    } else {
+      h = '<p><b style="color:var(--ok)">✓ Avisos ligados neste aparelho.</b>' +
+          (V.pref && V.pref.ligado && s && s.proximo ? ' Próximo resumo: <b>' + esc(quando(s.proximo)) + '</b>.' : '') + '</p>' +
+          '<div class="botoes"><button type="button" class="bSec" data-av="resumo">Mandar o resumo de hoje agora</button>' +
+          '<button type="button" class="bSec" data-av="testar">Mandar um teste</button></div>';
+    }
+    return { html: h, ligado: ligado };
+  }
+  async function desenhar() {
+    var cx = $('bdCaixa'); if (!cx || !$('avJanela')) return;
+    var p = V.pref || PADRAO, ap = await blocoAparelho();
+    var h = '<h2>🔔 Avisos no celular</h2>' +
+      '<p>Todo dia, no horário que você escolher, chega um resumo com as <b>contas pendentes</b> (as que vencem e as atrasadas) e as <b>tarefas com data</b> para hoje. Se não tiver nada, o celular não toca.</p>';
+    if (V.semTabela) {
+      h += '<div class="cx-aviso">⚠ Falta um passo no banco: no Supabase, abra <b>SQL Editor</b>, cole o arquivo <b>avisos.sql</b> e clique em <b>Run</b> (passo 1 do LEIA-ME).</div>';
+    } else {
+      h += '<div id="avAparelho">' + ap.html + '</div>' + linhaEstado(V.estado) +
+        '<h3>O que entra no resumo</h3>' +
+        '<label for="avHora">Horário do resumo</label><select id="avHora">' + opcoes(HORAS, p.hora) + '</select>' +
+        '<label><input type="checkbox" id="avCont"' + (p.contas ? ' checked' : '') + '>Contas pendentes (a pagar)</label>' +
+        '<div id="avAntesBox"' + (p.contas ? '' : ' hidden') + '><label for="avAntes">Avisar a conta</label><select id="avAntes">' + opcoes(ANTES, p.contas_antes) + '</select></div>' +
+        '<label><input type="checkbox" id="avTar"' + (p.tarefas ? ' checked' : '') + '>Tarefas com data (de hoje e atrasadas)</label>' +
+        '<label><input type="checkbox" id="avRec"' + (p.receber ? ' checked' : '') + '>Entradas a receber no dia</label>' +
+        (V.pref ? '<label><input type="checkbox" id="avLig"' + (V.pref.ligado ? ' checked' : '') + '>Resumo diário ligado</label>' : '');
+    }
+    h += '<div id="bdMsg"></div><div class="botoes">' +
+         (ap.ligado && ap.ligado && !V.semTabela ? '<button type="button" class="bSec" data-av="desligar">Desligar neste aparelho</button>' : '') +
+         '<button type="button" class="bSec" data-bd="fechar">Fechar</button>' +
+         (V.semTabela ? '' : '<button type="button" class="bPri" data-av="salvar">Salvar</button>') + '</div>';
+    cx.innerHTML = '<div id="avJanela">' + h + '</div>';
+    var c = $('avCont'); if (c) c.onchange = function () { $('avAntesBox').hidden = !c.checked; };
+    if (V.msg) { msg(V.msg[0], V.msg[1]); V.msg = null; }
+  }
+  function msg(t, cor) { var m = $('bdMsg'); if (m) { m.textContent = t || ''; m.style.color = cor === 'erro' ? 'var(--neg)' : cor === 'ok' ? 'var(--ok)' : ''; } }
+
+  async function abrir() {
+    var cx = $('bdCaixa'), fundo = $('bdFundo'); if (!cx || !fundo) return;
+    document.body.classList.remove('menu-aberto');
+    if (!BD.conf() || !BD.sessao()) { var e = $('engrenagem'); if (e) e.click(); return; }
+    cx.innerHTML = '<div id="avJanela"><h2>🔔 Avisos no celular</h2><div class="carregando"><span class="gira"></span>Carregando…</div></div>';
+    fundo.classList.add('ve');
+    V.semTabela = false;
+    try { V.pref = await lerPref(); } catch (er) { if (semTabela(er)) V.semTabela = true; else V.msg = [erroTxt(er), 'erro']; }
+    if (!V.semTabela) await estado();
+    await desenhar();
+    // aparelho já inscrito: confirma no banco (caso a linha tenha sumido)
+    if (!V.semTabela) inscricaoAtual().then(function (s) { if (s && Notification.permission === 'granted' && localStorage.getItem(K_CHAVE)) return salvarInscricao(s); }).catch(function () {});
+  }
+  G.avisosAbrir = abrir;
+
+  async function clique(e) {
+    var b = e.target.closest('[data-av]'); if (!b || b.disabled || !$('avJanela')) return;
+    var a = b.dataset.av, txt = b.textContent;
+    var f = lerForm();
+    b.disabled = true; b.innerHTML = '<span class="gira"></span>' + ({ ligar: 'Ligando…', salvar: 'Salvando…', desligar: 'Desligando…' }[a] || 'Mandando…');
+    try {
+      if (a === 'ligar') {
+        if (f) V.pref = V.pref ? Object.assign(V.pref, f) : null;
+        await ligarAvisos(); if (f && V.pref) await gravarPref(Object.assign({}, V.pref, f));
+        await estado();
+        V.msg = ['✓ Pronto! Este aparelho vai receber o resumo ' + (V.estado && V.estado.proximo ? quando(V.estado.proximo) : 'no horário escolhido') + '. Toque em "Mandar um teste" para conferir.', 'ok'];
+        return desenhar();
+      }
+      if (a === 'salvar') {
+        var x = Object.assign({}, V.pref || PADRAO, f);
+        if ($('avLig')) x.ligado = $('avLig').checked;
+        await gravarPref(x); await estado();
+        var ok = !x.ligado ? 'Resumo diário desligado.' : '✓ Salvo. ' + (V.estado && V.estado.proximo ? 'Próximo resumo: ' + quando(V.estado.proximo) + '.' : '');
+        if (x.ligado && !(V.estado && V.estado.aparelhos)) ok += ' Falta ligar os avisos em algum aparelho para receber.';
+        V.msg = [ok, 'ok'];
+        return desenhar();
+      }
+      if (a === 'testar' || a === 'resumo') {
+        var r = await funcao(a);
+        b.disabled = false; b.textContent = txt;
+        if (r.ok) msg('✓ Mandei para ' + r.enviados + ' aparelho(s). Deve chegar em alguns segundos.' + (ehIOS() ? ' (Com o app aberto, o iPhone pode não mostrar: feche o app para ver.)' : ''), 'ok');
+        else msg('Não chegou ao serviço de avisos. ' + (r.msg || (r.erros || []).join(' · ')), 'erro');
+        if (r.removidos) { await estado(); desenhar(); }
+        return;
+      }
+      if (a === 'desligar') {
+        await desligarAvisos(); await estado();
+        V.msg = ['Avisos desligados neste aparelho.', 'ok'];
+        return desenhar();
+      }
+    } catch (er) {
+      b.disabled = false; b.textContent = txt;
+      var m = erroTxt(er);
+      if (m === 'BLOQUEADO') return desenhar();
+      if (semTabela(er)) { V.semTabela = true; return desenhar(); }
+      msg((a === 'ligar' ? 'Não liguei os avisos: ' : 'Não deu certo: ') + m, 'erro');
+    }
+  }
+
+  document.addEventListener('DOMContentLoaded', function () {
+    prenderSair();
+    var cx = $('bdCaixa'); if (cx) cx.addEventListener('click', clique);
+    var bm = $('btnAvisos'); if (bm) bm.addEventListener('click', function () { abrir(); });
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+      if (e.data && e.data.abrir) abrirTela(e.data.abrir);
+    });
+    if (irPara) setTimeout(function () { abrirTela(irPara); }, 50);
+    // o aparelho continua inscrito: renova a linha no banco de vez em quando (o endereço do aviso pode mudar)
+    setTimeout(function () {
+      if (!BD.sessao() || !localStorage.getItem(K_CHAVE)) return;
+      inscricaoAtual().then(function (s) { if (s && Notification.permission === 'granted') return salvarInscricao(s); }).catch(function () {});
+    }, 4000);
+  });
+})(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>
 /* ============================================================
