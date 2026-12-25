@@ -2,7 +2,7 @@
 // Usa só caches com o nome "bd-teste-…", para não mexer nos do app de sempre (mesmo endereço do GitHub).
 // Ao publicar uma versão nova, troque o número abaixo (v2 -> v3).
 // Também mostra os avisos no celular (Web Push): resumo do dia com contas e tarefas, mesmo com o app fechado.
-const CACHE = 'bd-teste-v14';
+const CACHE = 'bd-teste-v15';
 const ARQUIVOS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
