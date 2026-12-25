@@ -438,6 +438,16 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     var tot = Math.round(N(c.valor) * 100), base = tot < 0 ? Math.ceil(tot / np) : Math.floor(tot / np);
     return (dif === 0 ? tot - base * (np - 1) : base) / 100;
   }
+  // Total da compra quando o banco cobra "valor" na parcela k de n. O banco põe os centavos que sobram na 1ª parcela,
+  // então multiplicar uma parcela por n erra o total: aqui a 1ª e as demais entram cada uma com o seu valor.
+  function totalPelaParcela(c, k, valor) {
+    var n = Math.max(1, parseInt(c.parcelas, 10) || 1), v = Math.round(valor * 100);
+    if (n < 2) return v / 100;
+    var tot = Math.round(N(c.valor) * 100), base = Math.floor(tot / n), prim = tot - base * (n - 1);
+    if (k === 1) prim = v; else base = v;
+    if (prim < base || prim - base >= n) { prim = v; base = v; }     // não dá uma divisão em centavos: usa o valor do banco em todas
+    return (prim + base * (n - 1)) / 100;
+  }
   function ultimaParcela(c) { var f = String(c.primeira_fatura || ''); return f ? anoDe(f) * 12 + mesDe(f) + Math.max(1, parseInt(c.parcelas, 10) || 1) - 1 : -1; }
 
   // "Impressão digital": protege contra mexer num lançamento que mudou em outro aparelho
@@ -1605,7 +1615,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     if (p.modo === 'cartao') {
       (await cartoes()).forEach(function (c) {
         existentes.push({ data: c.data, cartao: c.cartao, total: N(c.valor), parc: N(c.parcelas) || 1, fat: String(c.primeira_fatura).slice(0, 7),
-                          onde: 'Cartão, ' + ddmm(c.data) + ' ' + c.descricao, linha: c.id, desc: c.descricao, cat: c.categoria, ref: refC(c) });
+                          onde: 'Cartão, ' + ddmm(c.data) + ' ' + c.descricao, linha: c.id, desc: c.descricao, nd: normDesc(c.descricao), cat: c.categoria, ref: refC(c),
+                          ct: { valor: N(c.valor), parcelas: N(c.parcelas) || 1, primeira_fatura: String(c.primeira_fatura) } });
       });
     } else {
       var anos = {};
@@ -1615,26 +1626,31 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
         existentes.push({ tipo: r.tipo, data: r.data, valor: N(r.valor), onde: MESES[mesDe(r.data)] + ', ' + TITULO[r.tipo] + ', ' + r.categoria });
       });
     }
-    function acharParecido(o) {
+    // mesmoNome: só compras com a mesma descrição (aí os centavos da 1ª parcela podem somar até n-1 por parcela)
+    function acharParecido(o, mesmoNome) {
       for (var j = 0; j < existentes.length; j++) {
         var e = existentes[j], ok;
         if (e.usado) continue;
         if (p.modo === 'cartao') {
           if (e.cartao && e.cartao !== p.cartao) continue;
-          if (o.parc) ok = e.parc === o.parc.n && Math.abs(e.total - o.total) <= 0.05 * o.parc.n + 0.05 && e.fat && Math.abs(difDias(e.fat + '-01', o.primeira + '-01')) <= 31;
+          if (mesmoNome && e.nd !== normDesc(o.desc)) continue;
+          var folga = o.parc ? Math.max(0.05 * o.parc.n + 0.05, mesmoNome ? 0.01 * o.parc.n * (o.parc.n - 1) + 0.005 : 0) : 0;
+          if (o.parc) ok = e.parc === o.parc.n && Math.abs(e.total - o.total) <= folga && e.fat && Math.abs(difDias(e.fat + '-01', o.primeira + '-01')) <= 31;
           else ok = e.parc === 1 && Math.abs(e.total - o.total) < 0.005 && e.data && Math.abs(difDias(e.data, o.data)) <= 2;
         } else ok = Math.abs(e.valor - Math.abs(o.valor)) < 0.005 && e.data && Math.abs(difDias(e.data, o.data)) <= 1 && ((e.tipo === 'Entrada') === (o.valor > 0));
-        if (ok) { e.usado = true; o.linhaPar = e.linha; return e.onde; }
+        if (ok) { e.usado = true; o.linhaPar = e.linha; o.par = e; return e.onde; }
       }
       return '';
     }
+    // as parceladas de mesmo nome casam primeiro, para uma compra parecida não ficar com o par da outra
+    itens.forEach(function (o) { if (o.parc && !o.invalido && !feitos[o.chave]) o.achado = acharParecido(o, true); });
     var res = itens.map(function (o) {
       var r = { i: o.i, data: o.data, desc: o.desc, valor: o.valor, chave: o.chave || '', parc: o.parc || null, primeira: o.primeira || '', total: o.total || 0 };
       if (o.invalido) { r.bloqueio = 'Data ou valor ilegível'; return r; }
       var s = sugerir(o, p.modo, ctx);
       r.tipo = s.tipo; r.cat = s.cat; r.sub = s.sub; r.forma = s.forma; r.motivo = s.motivo; r.aprendido = !!s.aprendido;
       if (feitos[o.chave]) { var em = new Date(feitos[o.chave].em); r.ja = 'Já importado em ' + dois(em.getDate()) + '/' + dois(em.getMonth() + 1) + '/' + em.getFullYear(); r.bloqueio = r.ja; }
-      else if (r.tipo) r.parecido = acharParecido(o);
+      else if (r.tipo) r.parecido = o.achado || acharParecido(o);
       r.marcado = !r.bloqueio && !!r.tipo && !r.parecido;
       return r;
     });
@@ -1643,13 +1659,21 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       var doArquivo = {}, linhasArq = {};
       res.forEach(function (r, k) { if (r.tipo === 'Cartão' && itens[k].chave) doArquivo[itens[k].chave] = true; if (itens[k].linhaPar) linhasArq[itens[k].linhaPar] = true; });
       imps.forEach(function (r) { if (r.tabela === 'cartao' && doArquivo[r.chave]) linhasArq[r.registro] = true; });
-      conc = { mes: p.fatura, planilha: 0, outrosCartoes: 0, arquivo: 0, extras: [] };
+      conc = { mes: p.fatura, planilha: 0, outrosCartoes: 0, arquivo: 0, extras: [], ajustes: [] };
       res.forEach(function (r) { if (r.tipo === 'Cartão') conc.arquivo += -r.valor; });
+      // parcela que está no app com centavos diferentes dos que o banco cobrou
+      itens.forEach(function (o) {
+        if (!o.par || !o.parc) return;
+        var app = parcela(o.par.ct, anoDe(p.fatura), mesDe(p.fatura)), k = mesesEntre(o.par.fat, p.fatura) + 1, novo;
+        if (k !== o.parc.k || Math.abs(app + o.valor) < 0.005) return;
+        novo = totalPelaParcela(o.par.ct, k, -o.valor);
+        conc.ajustes.push({ desc: o.par.desc, k: k, n: o.parc.n, app: app, banco: -o.valor, de: o.par.total, para: novo, ref: o.par.ref });
+      });
       existentes.forEach(function (e) {
         if (!e.fat) return;
         var d = mesesEntre(e.fat, p.fatura);
         if (d < 0 || d >= e.parc) return;
-        var parc = r2(e.total / e.parc);
+        var parc = parcela(e.ct, anoDe(p.fatura), mesDe(p.fatura));
         if (e.cartao && e.cartao !== p.cartao) { conc.outrosCartoes += parc; return; }
         conc.planilha += parc;
         if (!linhasArq[e.linha]) conc.extras.push({ linha: e.linha, data: e.data, desc: e.desc, cat: e.cat, parcela: parc, total: e.total, parc: e.parc, k: d + 1, fat: e.fat, ref: e.ref });
@@ -1657,6 +1681,24 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       ['planilha', 'outrosCartoes', 'arquivo'].forEach(function (k) { conc[k] = r2(conc[k]); });
     }
     return { itens: res, ano: 0, ss: 'db', importacoes: importacoes(imps), conc: conc };
+  }
+
+  // Troca só o valor total das compras cuja parcela veio com centavos diferentes na fatura
+  async function lfAcertarParcelas(lista) {
+    if (!Array.isArray(lista) || !lista.length) throw new Error('Nada para acertar.');
+    var n = 0;
+    try {
+      for (var i = 0; i < lista.length; i++) {
+        var novo = r2(Number(lista[i].para));
+        if (!(novo > 0)) throw new Error('Valor inválido.');
+        var x = await conferir(lista[i].ref), antes = JSON.stringify(chaveC(x.row));
+        await upd('cartao', 'id=eq.' + x.row.id, { valor: novo });
+        n++;
+        var im = (await sel('importados', 'select=*&registro=eq.' + x.row.id))[0];      // "desfazer importação" continua reconhecendo
+        if (im && im.conf === antes) await upd('importados', 'id=eq.' + im.id, { conf: JSON.stringify([String(x.row.descricao), novo]) });
+      }
+    } finally { if (n) mudou(); }
+    return { ok: true, msg: n === 1 ? 'Total de 1 compra acertado.' : 'Total de ' + n + ' compras acertado.' };
   }
 
   async function lfImportar(p) {
@@ -2039,13 +2081,13 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfDados: lfDados, lfPainel: lfPainel, lfSalvar: lfSalvar, lfDesfazer: lfDesfazer, lfListar: lfListar, lfSemana: lfSemana,
       lfMarcarPago: lfMarcarPago, lfEditar: lfEditar, lfExcluir: lfExcluir, lfGerarFixos: lfGerarFixos,
       lfFavSalvar: lfFavSalvar, lfFavExcluir: lfFavExcluir, lfFavMover: lfFavMover, lfCxObjetivo: lfCxObjetivo,
-      lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
+      lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfAcertarParcelas: lfAcertarParcelas, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
       lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
       lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
     },
-    _int: { painel: painel, parcela: parcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
+    _int: { painel: painel, parcela: parcela, totalPelaParcela: totalPelaParcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 
@@ -5721,12 +5763,20 @@ var IMP = (function () {
     if (!c) { $('impConc').innerHTML = ''; return; }
     var mes = mesBR(c.mes), dif = Math.round((c.planilha - c.arquivo) * 100) / 100;
     var painel = P && !P.erro && P.meses && +c.mes.slice(0, 4) === P.ano ? P.meses[+c.mes.slice(5, 7) - 1].fat : null;
-    var h = '<div class="conc' + (Math.abs(dif) > 0.05 && c.planilha ? ' dif' : '') + '"><div class="rot">Conferência da fatura ' + mes + '</div>' +
+    var h = '<div class="conc' + (Math.abs(dif) > 0.004 && c.planilha ? ' dif' : '') + '"><div class="rot">Conferência da fatura ' + mes + '</div>' +
       '<div class="conc-l"><span>Neste arquivo</span><b>' + R(c.arquivo) + '</b></div>' +
       '<div class="conc-l"><span>Na aba Cartão hoje (' + esc($('impCartao').value) + ')</span><b>' + R(c.planilha) + '</b></div>';
     if (c.outrosCartoes) h += '<div class="conc-l"><span>Outros cartões nesse mês</span><b>' + R(c.outrosCartoes) + '</b></div>';
     if (painel !== null && Math.abs(painel - c.planilha - c.outrosCartoes) > 0.05)
       h += '<div class="mini" style="margin-top:4px">O painel mostra ' + R(painel) + ' para a fatura de ' + mes + '. A diferença vem da conta da planilha (a aba Base).</div>';
+    if (c.ajustes.length) {
+      h += '<div class="mini" style="margin:8px 0 4px">Nestas compras o banco cobrou <b>centavos diferentes</b> do que está no app. Acertar troca só o valor total da compra:</div>' +
+        c.ajustes.map(function (x) {
+          return '<div class="cx"><span>' + esc(x.desc) + ' <small>· ' + x.k + '/' + x.n + ' · total ' + R(x.de) + ' → ' + R(x.para) + '</small></span>' +
+            '<span style="white-space:nowrap">' + R(x.app) + ' → <b>' + R(x.banco) + '</b></span></div>';
+        }).join('') +
+        '<button type="button" class="btn" data-acertar="1" style="margin-top:6px">Acertar ' + (c.ajustes.length > 1 ? c.ajustes.length + ' compras' : 'esta compra') + '</button>';
+    }
     if (c.extras.length) {
       h += '<div class="mini" style="margin:8px 0 4px">Estas linhas da aba Cartão entram na fatura de ' + mes + ', mas <b>não estão neste arquivo</b>. Se forem repetidas ou erradas, exclua:</div>' +
         c.extras.map(function (x, k) {
@@ -5734,8 +5784,16 @@ var IMP = (function () {
             ' · 1ª fatura ' + mesBR(x.fat) + '</small></span><span style="white-space:nowrap"><b' + (x.parcela < 0 ? ' class="neg"' : '') + '>' + R(x.parcela) + '</b> ' +
             '<button type="button" class="btn" data-ext="' + k + '">Excluir</button></span></div>';
         }).join('');
-    } else if (c.planilha && Math.abs(dif) <= 0.05) h += '<div class="mini" style="margin-top:4px;color:var(--ok)">✓ A planilha bate com o arquivo.</div>';
+    } else if (c.planilha && Math.abs(dif) <= 0.004 && !c.ajustes.length) h += '<div class="mini" style="margin-top:4px;color:var(--ok)">✓ A planilha bate com o arquivo.</div>';
     $('impConc').innerHTML = h + '</div>';
+  }
+  function acertarParcelas(e) {
+    var b = e.target.closest('button[data-acertar]'); if (!b) return;
+    var solta = ocupar(b, 'Acertando…'), txt = 'Tentar de novo';
+    google.script.run
+      .withSuccessHandler(function (r) { mostrarI('ok', esc(r.msg)); depoisDeMudar(); IMPS.manterMsg = true; pedirPrevia(); })
+      .withFailureHandler(function (er) { solta(txt); mostrarI('erro', 'Não deu certo: ' + esc(er.message || er)); })
+      .lfAcertarParcelas(IMPS.prev.conc.ajustes.map(function (x) { return { ref: x.ref, para: x.para }; }));
   }
   function excluirExtra(e) {
     var b = e.target.closest('button[data-ext]'); if (!b) return;
@@ -6421,6 +6479,7 @@ var IMP = (function () {
     $('impFatura').addEventListener('change', pedirPrevia);
     $('impLista').addEventListener('change', mudouImp);
     $('impConc').addEventListener('click', excluirExtra);
+    $('impConc').addEventListener('click', acertarParcelas);
     $('impOk').addEventListener('click', importarAgora);
     $('impHist').addEventListener('click', desfazerImp);
     $('vCad').addEventListener('click', cliqueCad);
