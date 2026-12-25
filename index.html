@@ -464,8 +464,16 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     });
     return out;
   }
-  function metasDe(aj, c) {
-    var m = aj.metas || {}, out = {};
+  // plano de um ano: { cats: { categoria: gasto por mês }, anuais: [{ id, nome, cat, mes, dia, valor }] }
+  function planoDe(aj, ano) { var p = (aj.plano || {})[ano] || {}; return { cats: p.cats || {}, anuais: Array.isArray(p.anuais) ? p.anuais : [] }; }
+  // metas do ano: as do cadastro, trocadas pelo que foi planejado para aquele ano
+  function metasAno(aj, ano) {
+    var m = clone(aj.metas || {}), p = planoDe(aj, ano).cats;
+    Object.keys(p).forEach(function (k) { m[k] = p[k]; });
+    return m;
+  }
+  function metasDe(aj, c, ano) {
+    var m = metasAno(aj, ano), out = {};
     c['Saída'].forEach(function (k) { out[k] = N(m[k]); });
     return out;
   }
@@ -518,7 +526,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       ano: ano, hoje: hojeIso(), ss: 'db', anos: await anosComDados(), anoNovo: 0,
       formas: c.formas.slice(), cartoes: c.cartoes.slice(), lim: clone(LIM), tipos: {},
       historico: historico(aj), favoritos: favoritos(aj), subsNaAba: true,
-      metas: metasDe(aj, c), metaEco: metaEcoDe(aj), alerta: alertaDe(aj), icones: iconesDe(aj, c),
+      metas: metasDe(aj, c, ano), metaEco: metaEcoDe(aj), alerta: alertaDe(aj), icones: iconesDe(aj, c),
       ctDias: diasCartao(aj)
     };
     var fixas = subsFixas(aj, c);
@@ -805,7 +813,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     if (anoDe(h) !== ano) return;
     var i = mesDe(h);
     p.atras = (await sel('lancamentos', 'select=*&status=eq.Pendente&data=lt.' + h.slice(0, 7) + '-01&order=data.asc')).filter(function (r) { return r.status === 'Pendente'; }).map(itemL);
-    var fx = lerFixos(aj).lista.filter(function (f) { return i >= f.de && i <= f.ate; }), tem = {};
+    var fx = lerFixos(aj, ano).lista.filter(function (f) { return i >= f.de && i <= f.ate; }), tem = {};
     rows.forEach(function (r) { if (mesDe(r.data) === i && r.fixo) tem[r.tipo + r.fixo] = true; });
     var falta = fx.filter(function (f) { return !tem[f.tipo + f.desc + '@' + f.dia]; });
     if (falta.length) p.fixFalta = { n: falta.length, itens: falta, ent: 0, sai: 0 };
@@ -841,7 +849,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   //   fixos (cadastro + o que já está lançado) + faturas do cartão já conhecidas + média do que costuma variar.
   // A média usa até 6 meses fechados. Investimento e caixinha não entram no gasto.
   async function previsaoAno(ano, rows, aj, cts) {
-    var fx = lerFixos(aj).lista, hoje = new Date(), hA = hoje.getFullYear(), hM = hoje.getMonth();
+    var fx = lerFixos(aj, ano).lista, hoje = new Date(), hA = hoje.getFullYear(), hM = hoje.getMonth();
     var hist = (await lancsAno(hA - 1)).concat(await lancsAno(hA));
     var ehFx = function (r) { return !!r.fixo || fx.some(function (f) { return f.tipo === r.tipo && f.cat === r.categoria && f.sub === String(r.subcategoria || '').trim(); }); };
     var fatura = function (r) { return /fatura/i.test(String(r.subcategoria || '')); };
@@ -867,10 +875,18 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     if (!ms.length) { var at = mesHist(hA, hM), esc = new Date(hA, hM + 1, 0).getDate() / hoje.getDate(); if (at.n) { parcial = true; Object.keys(at.v).forEach(function (c) { at.v[c] *= esc; }); ms.push(at); } }
     var med = { v: {}, c: {} };
     ms.forEach(function (o) { ['v', 'c'].forEach(function (t) { Object.keys(o[t]).forEach(function (c) { med[t][c] = (med[t][c] || 0) + o[t][c] / ms.length; }); }); });
-    var out = { meses: [], cats: {}, base: ms.length, parcial: parcial, nFix: fx.filter(function (f) { return f.tipo === 'Saída'; }).length };
+    var ehAnual = {}; fx.forEach(function (f) { if (f.anual) ehAnual[f.desc + '@' + f.dia] = true; });
+    var pl = planoDe(aj, ano);
+    // catM: previsto por categoria e mês; com: a parte já comprometida (fixos, parcelas e lançados). As contas anuais ficam à parte.
+    var out = { meses: [], cats: {}, catM: {}, com: {}, anual: 0, plano: pl.cats, anuais: pl.anuais, base: ms.length, parcial: parcial, nFix: fx.filter(function (f) { return f.tipo === 'Saída' && !f.anual; }).length };
     for (var i = 0; i < 12; i++) {
       var q = { fix: 0, ct: 0, vari: 0, ent: 0, guarda: 0 }, jaV = {}, jaC = {}, tem = {}, fl = 0, fat = 0;
-      var add = function (cat, v) { var c = cat || 'Sem categoria'; out.cats[c] = (out.cats[c] || 0) + v; };
+      var add = function (cat, v, com, anual) {
+        var c = cat || 'Sem categoria'; out.cats[c] = (out.cats[c] || 0) + v;
+        if (anual) { out.anual += v; return; }
+        out.catM[c] = out.catM[c] || zeros(); out.com[c] = out.com[c] || zeros();
+        out.catM[c][i] += v; out.com[c][i] += com;
+      };
       rows.forEach(function (r) {
         if (mesDe(r.data) !== i) return;
         var v = N(r.valor);
@@ -878,26 +894,26 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
         if (r.tipo === 'Entrada') { if (r.categoria !== RESG) q.ent += v; }
         else if (r.tipo === 'Economia' || ehInvest(r.tipo, r.categoria)) q.guarda += v;
         else if (fatura(r)) fl += v;
-        else if (ehFx(r)) { q.fix += v; add(r.categoria, v); }
+        else if (ehFx(r)) { q.fix += v; add(r.categoria, v, v, !!ehAnual[r.fixo]); }
         else jaV[r.categoria] = (jaV[r.categoria] || 0) + v;
       });
       fx.forEach(function (f) {
         if (i < f.de || i > f.ate || tem[f.tipo + f.desc + '@' + f.dia]) return;
         if (f.tipo === 'Entrada') q.ent += f.valor;
         else if (f.tipo === 'Economia' || ehInvest(f.tipo, f.cat)) q.guarda += f.valor;
-        else { q.fix += f.valor; add(f.cat, f.valor); }
+        else { q.fix += f.valor; add(f.cat, f.valor, f.valor, f.anual); }
       });
       cts.forEach(function (ct) {
         var v = parcela(ct, ano, i); if (!v) return;
         fat += v;
-        if ((parseInt(ct.parcelas, 10) || 1) < 2) jaC[ct.categoria] = (jaC[ct.categoria] || 0) + v; else add(ct.categoria, v);
+        if ((parseInt(ct.parcelas, 10) || 1) < 2) jaC[ct.categoria] = (jaC[ct.categoria] || 0) + v; else add(ct.categoria, v, v);
       });
       q.ct = fat;
-      if (fl > fat) { q.ct = fl; add('Fatura do cartão', fl - fat); }
+      if (fl > fat) { q.ct = fl; add('Fatura do cartão', fl - fat, fl - fat); }
       // do que varia, vale o maior entre a média e o que já está lançado naquele mês
       [[med.v, jaV, false], [med.c, jaC, true]].forEach(function (t) {
         var cs = Object.keys(t[0]); Object.keys(t[1]).forEach(function (c) { if (cs.indexOf(c) < 0) cs.push(c); });
-        cs.forEach(function (c) { var m = t[0][c] || 0, j = t[1][c] || 0, v = Math.max(m, j); add(c, v); q.vari += t[2] ? v - j : v; });
+        cs.forEach(function (c) { var m = t[0][c] || 0, j = t[1][c] || 0, v = r2(Math.max(m, j)); add(c, v, j); q.vari += t[2] ? v - j : v; });
       });
       q.tot = r2(q.fix + q.ct + q.vari);
       ['fix', 'ct', 'vari', 'ent', 'guarda'].forEach(function (c) { q[c] = r2(q[c]); });
@@ -994,7 +1010,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     });
 
     // metas (aba Metas: pendentes contam só se "metasComPendentes")
-    var metas = aj.metas || {}, comPend = !!aj.metasComPendentes;
+    var metas = metasAno(aj, ano), comPend = !!aj.metasComPendentes;
     p.metas = c['Saída'].filter(function (k) { return N(metas[k]) > 0; }).map(function (k) {
       return { cat: k, meta: N(metas[k]), m: MESES.map(function (_, i) { return gastoCat(k, i, comPend); }) };
     });
@@ -1143,8 +1159,8 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   // ============================================================
   //  CAIXINHAS E CONTA: acertar com o banco, começar do zero
   // ============================================================
-  async function lfCaixinhasAjustar(lista) {
-    var aj = await ajustes(), ano = await anoSaldo(), p = await painel(ano, await lancsAno(ano), aj), c = cad(aj);
+  async function lfCaixinhasAjustar(lista, anoFixo) {
+    var aj = await ajustes(), ano = anoFixo || await anoSaldo(), p = await painel(ano, await lancsAno(ano), aj), c = cad(aj);
     var atual = {}, corr = { conta: 0, cx: {} };
     p.caixinhas.forEach(function (x) { atual[x.nome] = x; });
     var feitos = [], zeroT = clone(aj.cxZero || {}), zero = zeroT[ano] || null;
@@ -1167,6 +1183,131 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return { ok: true, feitos: feitos, zero: zero,
              msg: feitos.length ? 'Ajustado: ' + feitos.map(function (f) { return f.nome + ' ' + moeda(f.para); }).join(', ') + '. Nenhum lançamento foi criado.'
                                 : 'Nada a ajustar: já estava igual ao banco.' };
+  }
+  // ============================================================
+  //  INVESTIMENTOS: saldo, rendimento, meta
+  //  Investimento = caixinha com nome de investimento ("c|Nome") ou saída em categoria de investimento ("s|Nome").
+  //  invest.rend guarda os rendimentos (t: 'r') e as correções (t: 'c', só nos que são saída). O rendimento não mexe na conta.
+  // ============================================================
+  function investDe(aj) { var x = clone(aj.invest || {}); x.rend = Array.isArray(x.rend) ? x.rend : []; return x; }
+  async function renomearInv(aj, de, para) {
+    var x = investDe(aj);
+    if (trocarEmLista(x.rend, function (e) { return e.k === de; }, 'k', para)) await gravarAj('invest', x);
+  }
+  async function lfInvest() {
+    var aj = await ajustes(), c = cad(aj), h = hojeIso(), hA = anoDe(h), inv = investDe(aj), rows = await lancsAno(hA), ant = await lancsAno(hA - 1);
+    var p = await painel(hA, rows, aj), itens = [], mov = [], porK = {}, i;
+    function item(k, nome, cat, sub) { if (!porK[k]) { porK[k] = { k: k, nome: nome, cat: cat, sub: sub || '', saldo: 0, rend: 0, ult: '' }; itens.push(porK[k]); } return porK[k]; }
+    p.caixinhas.forEach(function (x) { if (ehInvest('Economia', x.nome)) item('c|' + x.nome, x.nome, x.nome).saldo = x.atual; });
+    ant.concat(rows).forEach(function (r) {
+      if (ehPend(r.status)) return;
+      if (r.tipo === 'Economia' && porK['c|' + r.categoria]) mov.push({ d: r.data, v: N(r.valor) });
+      else if (r.tipo === 'Entrada' && r.categoria === RESG && porK['c|' + r.subcategoria]) mov.push({ d: r.data, v: -N(r.valor) });
+    });
+    var cs = c['Saída'].filter(function (k) { return ehInvest('Saída', k); });
+    for (i = 0; i < cs.length; i++)
+      (await sel('lancamentos', 'select=*&tipo=eq.' + enc('Saída') + '&categoria=eq.' + enc(cs[i]) + '&order=data.asc')).forEach(function (r) {
+        if (ehPend(r.status)) return;
+        var sub = String(r.subcategoria || '').trim(), n = sub || r.categoria, o = item('s|' + n, n, r.categoria, sub);
+        o.saldo += N(r.valor); mov.push({ d: r.data, v: N(r.valor) });
+      });
+    var ent = inv.rend.filter(function (e) { return porK[e.k]; });
+    ent.forEach(function (e) {
+      var o = porK[e.k]; if (e.t === 'r') o.rend += e.v;
+      if (e.k.charAt(0) === 's') o.saldo += e.v;   // na caixinha, o saldo já vem com o rendimento
+      if (e.d > o.ult) o.ult = e.d;
+    });
+    itens.forEach(function (o) { o.saldo = r2(o.saldo); o.rend = r2(o.rend); });
+    itens.sort(function (a, b) { return b.saldo - a.saldo; });
+    var tot = r2(itens.reduce(function (t, o) { return t + o.saldo; }, 0)), serie = [];
+    for (i = 11; i >= 0; i--) {   // de trás para a frente: tira do saldo de hoje o que aconteceu depois de cada mês
+      var d = new Date(hA, mesDe(h) - i, 1), fim = d.getFullYear() + '-' + dois(d.getMonth() + 1) + '-31', sd = tot, rd = 0;
+      mov.forEach(function (m) { if (m.d > fim) sd -= m.v; });
+      ent.forEach(function (e) { if (e.d > fim) sd -= e.v; else if (e.t === 'r') rd += e.v; });
+      serie.push({ a: d.getFullYear(), m: d.getMonth(), s: r2(sd), c: r2(sd - rd) });
+    }
+    while (serie.length > 2 && Math.abs(serie[0].s) < 0.005 && Math.abs(serie[1].s) < 0.005) serie.shift();
+    var m6 = new Date(hA, mesDe(h) - 5, 1), de6 = m6.getFullYear() + '-' + dois(m6.getMonth() + 1) + '-01';
+    return { itens: itens, tot: tot, rend: r2(itens.reduce(function (t, o) { return t + o.rend; }, 0)), serie: serie,
+             hist: ent.map(function (e) { return { id: e.id, nome: porK[e.k].nome, d: e.d, v: e.v, t: e.t }; }).sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; }),
+             meta: N(inv.meta), mes: inv.mes === undefined ? null : N(inv.mes), taxa: N(inv.taxa),
+             media: r2(mov.reduce(function (t, m) { return t + (m.v > 0 && m.d >= de6 && m.d <= h ? m.v : 0); }, 0) / 6) };
+  }
+  // Atualiza o saldo de um investimento. tipo 'r' = a diferença é rendimento; 'c' = só corrige
+  async function lfInvestSaldo(op) {
+    var banco = numero(op.banco), t = op.tipo === 'r' ? 'r' : 'c', d = await lfInvest(), o = d.itens.filter(function (x) { return x.k === op.k; })[0];
+    if (!o) throw new Error('Investimento não encontrado. Atualize a tela.');
+    if (!(banco >= 0)) throw new Error('Valor inválido. Use, por exemplo, 1.250,00.');
+    var dif = r2(banco - o.saldo);
+    if (Math.abs(dif) < 0.005) return { ok: true, msg: 'Já estava igual ao banco.', d: d };
+    var cx = o.k.charAt(0) === 'c';
+    if (cx) await lfCaixinhasAjustar([{ nome: o.nome, banco: String(banco.toFixed(2)) }], anoDe(hojeIso()));
+    if (t === 'r' || !cx) {
+      var inv = investDe(await ajustes());
+      inv.rend.push({ id: novoId(), k: o.k, d: hojeIso(), v: dif, t: t });
+      await gravarAj('invest', inv);
+    }
+    return { ok: true, msg: o.nome + ': ' + moeda(banco) + (t === 'r' ? ' (' + (dif > 0 ? 'rendeu ' : 'perdeu ') + moeda(Math.abs(dif)) + ')' : '') + '.', d: await lfInvest() };
+  }
+  async function lfInvestTirar(id) {
+    var aj = await ajustes(), inv = investDe(aj), e = inv.rend.filter(function (x) { return x.id === id; })[0];
+    if (!e) throw new Error('Este registro já foi apagado.');
+    inv.rend = inv.rend.filter(function (x) { return x.id !== id; });
+    await gravarAj('invest', inv);
+    if (e.k.charAt(0) === 'c') {   // devolve o saldo da caixinha para o que era
+      var nome = e.k.slice(2), a = anoDe(e.d), x = { conta: 0, cx: {} }; x.cx[nome] = -e.v;
+      await corrigir(a, x);
+      var z = clone(aj.cxZero || {});
+      if (z[a] && z[a].saldos && nome in z[a].saldos) { z[a].saldos[nome] = r2(z[a].saldos[nome] - e.v); await gravarAj('cxZero', z); }
+    }
+    return { ok: true, msg: 'Registro apagado.', d: await lfInvest() };
+  }
+  async function lfInvestMeta(op) {
+    var x = investDe(await ajustes()), le = function (v, nome, max) {
+      var t = String(v === undefined || v === null ? '' : v).replace('%', '').trim(), n = t === '' ? 0 : numero(t);
+      if (!isFinite(n) || n < 0 || n > max) throw new Error(nome + ': valor inválido.');
+      return n;
+    };
+    var meta = le(op.meta, 'Meta', 1e9), mes = le(op.mes, 'Colocar por mês', 1e8), taxa = le(op.taxa, 'Rendimento ao mês (de 0 a 10%)', 10);
+    x.meta = meta; x.mes = mes; x.taxa = taxa;
+    await gravarAj('invest', x);
+    return { ok: true, msg: 'Salvo.', d: await lfInvest() };
+  }
+  // ---------- plano do ano ----------
+  async function lfPlanoSalvar(op) {
+    var aj = await ajustes(), c = cad(aj), ano = Number(op.ano), P = clone(aj.plano || {}), cats = {};
+    if (!(ano > 1990 && ano < 2200)) throw new Error('Ano inválido.');
+    Object.keys(op.cats || {}).forEach(function (k) {
+      var t = String(op.cats[k] || '').trim(); if (!t) return;
+      var v = numero(t);
+      if (!isFinite(v) || v < 0) throw new Error(k + ': valor inválido. Use, por exemplo, 500 ou 1.250,00.');
+      if (v > 0 && c['Saída'].indexOf(k) >= 0) cats[k] = v;
+    });
+    P[ano] = { cats: cats, anuais: planoDe(aj, ano).anuais };
+    await gravarAj('plano', P);
+    return { ok: true, msg: 'Plano de ' + ano + ' salvo.' };
+  }
+  async function lfPlanoAnual(op) {
+    var aj = await ajustes(), c = cad(aj), ano = Number(op.ano), P = clone(aj.plano || {}), p = planoDe(aj, ano), msg;
+    if (!(ano > 1990 && ano < 2200)) throw new Error('Ano inválido.');
+    if (op.tirar) { p.anuais = p.anuais.filter(function (a) { return a.id !== op.tirar; }); msg = 'Conta retirada do plano.'; }
+    else {
+      var nome = String(op.nome || '').trim().replace(/\s+/g, ' ').slice(0, 40), v = numero(op.valor), dia = parseInt(op.dia, 10), mes = Number(op.mes);
+      if (!nome) throw new Error('Digite o nome da conta.');
+      if (!(v > 0)) throw new Error('Informe o valor da conta.');
+      if (c['Saída'].indexOf(op.cat) < 0) throw new Error('Escolha a categoria.');
+      if (!(mes >= 0 && mes <= 11)) throw new Error('Escolha o mês.');
+      if (!(dia >= 1 && dia <= 31)) throw new Error('Dia: de 1 a 31.');
+      if (p.anuais.some(function (a) { return a.nome.toLowerCase() === nome.toLowerCase() && a.mes === mes; })) throw new Error('"' + nome + '" já está em ' + MESES[mes] + '.');
+      if (fixosLista(aj).concat(p.anuais.map(function (a) { return { tipo: 'Saída', desc: a.nome, dia: a.dia }; })).some(function (f) { return f.tipo === 'Saída' && String(f.desc).trim() === nome && +f.dia === dia; }))
+        throw new Error('Já existe um fixo ou conta "' + nome + '" no dia ' + dia + '. Use outro nome.');
+      p.anuais.push({ id: novoId(), nome: nome, cat: op.cat, mes: mes, dia: dia, valor: v });
+      p.anuais.sort(function (a, b) { return a.mes - b.mes || a.dia - b.dia; });
+      msg = nome + ' incluída em ' + MESES[mes] + '.';
+    }
+    P[ano] = p;
+    await gravarAj('plano', P);
+    return { ok: true, msg: msg };
   }
   async function lfContaAjustar(banco) {
     var b = numero(banco);
@@ -1208,6 +1349,9 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     Object.keys(ini0.cx).forEach(function (k) { zc.cx[k] = -ini0.cx[k]; });
     C[ano] = C[ano] || { conta: 0, cx: {} }; somar(C[ano], zc); await gravarAj('correcoes', C);
     var z = clone(aj.cxZero || {}); delete z[ano]; await gravarAj('cxZero', z);
+    if (aj.invest && aj.invest.rend) {   // rendimentos do ano saem junto; os das caixinhas todos, porque o saldo delas recomeça do zero
+      var iz = clone(aj.invest); iz.rend = iz.rend.filter(function (x) { return x.k.charAt(0) === 's' && anoDe(x.d) !== ano; }); await gravarAj('invest', iz);
+    }
     await gravarAj('historico', []);
     mudou();
     var nome = 'copia-financas-' + ano + '-' + hojeIso() + '.json';
@@ -1225,9 +1369,11 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return padrao;
   }
   function fixosLista(aj) { return Array.isArray(aj.fixos) ? aj.fixos : []; }
-  function lerFixos(aj) {
+  // as contas anuais do plano entram como um fixo que só existe no mês delas
+  function lerFixos(aj, ano) {
     var lista = [], avisos = [], vistos = {};
-    fixosLista(aj).forEach(function (f, k) {
+    var anuais = planoDe(aj, ano).anuais.map(function (a) { return { desc: a.nome, tipo: 'Saída', cat: a.cat, sub: a.nome, valor: a.valor, dia: a.dia, de: a.mes, ate: a.mes, anual: true }; });
+    fixosLista(aj).concat(anuais).forEach(function (f, k) {
       if (f.ativo === false) return;
       var desc = String(f.desc || '').trim(), tipo = String(f.tipo || '').trim(), cat = String(f.cat || '').trim(), valor = N(f.valor);
       if (!desc || !tipo || !cat || !(valor > 0)) { avisos.push('Fixo ' + (k + 1) + ' (' + (desc || 'sem descrição') + '): faltam dados. Ignorado.'); return; }
@@ -1237,15 +1383,15 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       if (vistos[ch]) { avisos.push('"' + desc + '" repetido em ' + tipo + ' no dia ' + dia + '. Ignorado.'); return; }
       vistos[ch] = true;
       lista.push({ desc: desc, tipo: tipo, cat: cat, sub: String(f.sub || '').trim(), valor: valor, forma: String(f.forma || '').trim(),
-                   dia: dia, de: mesIdx(f.de, 0), ate: mesIdx(f.ate, 11) });
+                   dia: dia, de: mesIdx(f.de, 0), ate: mesIdx(f.ate, 11), anual: !!f.anual });
     });
     return { lista: lista, avisos: avisos };
   }
   async function lfGerarFixos(mes) {
-    var aj = await ajustes(), ano = await anoUso(), fx = lerFixos(aj), rows = await lancsAno(ano);
+    var aj = await ajustes(), ano = await anoUso(), fx = lerFixos(aj, ano), rows = await lancsAno(ano);
     var idxs = mes >= 0 ? [mes] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     var res = { 'Entrada': 0, 'Saída': 0, 'Economia': 0, existentes: 0, avisos: fx.avisos.slice() }, novas = [];
-    if (!fixosLista(aj).length) throw new Error('Você ainda não cadastrou nenhum fixo. Toque em "Meus fixos" para cadastrar.');
+    if (!fx.lista.length && !fixosLista(aj).length) throw new Error('Você ainda não cadastrou nenhum fixo. Toque em "Meus fixos" para cadastrar.');
     idxs.forEach(function (i) {
       var diasNoMes = new Date(ano, i + 1, 0).getDate();
       TIPOS.forEach(function (t) {
@@ -1352,6 +1498,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       L.splice(pos, 1);
       await gravarAj('cadastros', c);
       if (op.lista === 'Saída' && aj.metas && nome in aj.metas) { var mt = clone(aj.metas); delete mt[nome]; await gravarAj('metas', mt); }
+      if (op.lista === 'Saída' && aj.plano) { var PL = clone(aj.plano); Object.keys(PL).forEach(function (a) { if (PL[a].cats) delete PL[a].cats[nome]; }); await gravarAj('plano', PL); }
       if (aj.icones && aj.icones[op.lista] && nome in aj.icones[op.lista]) { var ic = clone(aj.icones); delete ic[op.lista][nome]; await gravarAj('icones', ic); }
       msg = '"' + nome + '" saiu da lista.';
     } else throw new Error('Ação inválida.');
@@ -1383,6 +1530,13 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       var subs = clone(aj.subs || SUBS_PADRAO);
       if (subs[tipo] && renomearChave(subs[tipo], velho, novo)) await gravarAj('subs', subs);
       if (tipo === 'Saída' && aj.metas) { var mt = clone(aj.metas); if (renomearChave(mt, velho, novo)) await gravarAj('metas', mt); }
+      if (tipo === 'Saída' && aj.plano) {
+        var PL = clone(aj.plano);
+        Object.keys(PL).forEach(function (a) { renomearChave(PL[a].cats, velho, novo); trocarEmLista(PL[a].anuais, function (x) { return x.cat === velho; }, 'cat', novo); });
+        await gravarAj('plano', PL);
+      }
+      if (tipo === 'Economia') await renomearInv(aj, 'c|' + velho, 'c|' + novo);
+      if (tipo === 'Saída' && trocar) await renomearInv(aj, 's|' + velho, 's|' + novo);
       if (aj.icones && aj.icones[tipo]) { var ic = clone(aj.icones); if (renomearChave(ic[tipo], velho, novo)) await gravarAj('icones', ic); }
       if (tipo === 'Economia') {
         var S = clone(aj.saldos || {}), mexeu = false;
@@ -1455,6 +1609,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       var n = 0;
       if (op.trocar) {
         n = (await upd('lancamentos', 'tipo=eq.' + enc(tipo) + '&categoria=eq.' + enc(cat) + '&subcategoria=eq.' + enc(sub), { subcategoria: novo })).length;
+        if (tipo === 'Saída' && ehInvest(tipo, cat)) await renomearInv(aj, 's|' + sub, 's|' + novo);
         var favs = clone(aj.favoritos || []), regras = clone(aj.regras || []), fixos = clone(aj.fixos || []);
         var pr = function (f) { return f.tipo === tipo && f.cat === cat && f.sub === sub; };
         trocarEmLista(favs, pr, 'sub', novo); trocarEmLista(regras, pr, 'sub', novo); trocarEmLista(fixos, pr, 'sub', novo);
@@ -1486,9 +1641,15 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       var valor = bruto === '' ? 0 : numero(bruto);
       if (!isFinite(valor) || valor < 0) throw new Error('Valor inválido. Use, por exemplo, 500 ou 1.250,00.');
       if (c['Saída'].indexOf(cat) < 0) throw new Error('"' + cat + '" não está nas categorias de saída. Atualize a tela.');
-      var mt = clone(aj.metas || {});
-      if (valor > 0) mt[cat] = valor; else delete mt[cat];
-      await gravarAj('metas', mt);
+      var mt = clone(aj.metas || {}), anoM = await anoUso();
+      if (cat in planoDe(aj, anoM).cats) {   // a meta deste ano veio do plano: muda o plano, sem mexer na meta dos outros anos
+        var pl = clone(aj.plano);
+        if (valor > 0) pl[anoM].cats[cat] = valor; else { delete pl[anoM].cats[cat]; delete mt[cat]; await gravarAj('metas', mt); }
+        await gravarAj('plano', pl);
+      } else {
+        if (valor > 0) mt[cat] = valor; else delete mt[cat];
+        await gravarAj('metas', mt);
+      }
       msg = valor > 0 ? 'Meta de ' + cat + ': ' + moeda(valor) + ' por mês.' : cat + ' ficou sem meta.';
     }
     var d = await lfDados(); d.msg = msg; d.mudouPainel = true;
@@ -2173,6 +2334,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfFavSalvar: lfFavSalvar, lfFavExcluir: lfFavExcluir, lfFavMover: lfFavMover, lfCxObjetivo: lfCxObjetivo,
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
+      lfInvest: lfInvest, lfInvestSaldo: lfInvestSaldo, lfInvestTirar: lfInvestTirar, lfInvestMeta: lfInvestMeta, lfPlanoSalvar: lfPlanoSalvar, lfPlanoAnual: lfPlanoAnual,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
       lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
       lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
@@ -3004,6 +3166,7 @@ function olhosSenha(raiz) {
 
   /* caixinhas */
   body[data-aba="caixinhas"] .principal { display:block; }
+  body[data-aba="invest"] .principal { display:block; } body[data-aba="invest"] #vPainel, body[data-aba="invest"] .periodos, body[data-aba="invest"] .nv-ano, body:not([data-aba="invest"]) #vInv { display:none; }
   body[data-aba="caixinhas"] #vPainel, body[data-aba="caixinhas"] .periodos { display:none; }
   body:not([data-aba="caixinhas"]) #vCx { display:none; }
   #vCx { max-width:960px; }
@@ -3606,6 +3769,19 @@ function olhosSenha(raiz) {
   .nv-px button.on { background:color-mix(in srgb, var(--destaque) 18%, transparent); color:var(--texto); font-weight:700; }
   .nv-px i { display:block; margin:0 3px; border-radius:2px; }
   .nv-px span { margin-top:4px; } [data-nv-px].btn { white-space:nowrap; flex-shrink:0; } #proxPainel > .card { margin-bottom:12px; } #proxPainel h3 { margin-top:0; }
+  /* investimentos, plano do ano e caixinhas em lista */
+  #vInv { max-width:960px; display:grid; gap:12px; } body:not([data-aba="invest"]) #vInv { display:none; } #vInv > * { min-width:0; } #vInv h3 { margin-top:0; display:flex; justify-content:space-between; align-items:center; gap:8px; } #invSim .leg { margin-bottom:10px; }
+  #vInv > .msg { margin:0; } #vInv > .msg:not(.ok):not(.erro) { display:none; }
+  .cx-lista { margin-top:12px; padding-top:6px; padding-bottom:6px; }
+  .cx-it { padding:12px 0; border-bottom:1px solid var(--linha); } .cx-it:last-child { border-bottom:0; }
+  .cx-lin { width:100%; display:flex; justify-content:space-between; align-items:center; gap:10px; min-height:32px; padding:0; border:0; background:none; color:var(--texto); font:inherit; font-size:14px; text-align:left; cursor:pointer; }
+  .cx-lin > span { min-width:0; overflow-wrap:break-word; } .cx-lin b { white-space:nowrap; } .cx-lin b i { display:inline-block; width:18px; text-align:right; font-style:normal; color:var(--mudo); }
+  .cx-it .barra { margin:6px 0 4px; }
+  .nv-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px 10px; } .nv-form label { margin:8px 0 0; } .nv-form input, .nv-form select { margin-top:4px; } .nv-form .tudo { grid-column:1 / -1; }
+  .nv-pl { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--linha); font-size:14px; color:var(--texto); margin:0; } .nv-pl > span { min-width:0; } .nv-pl .mini { display:block; margin-top:2px; }
+  .nv-pl input { flex:0 0 112px; width:112px; text-align:right; } .nv-pl b { white-space:nowrap; }
+  .nv-tres { display:grid; gap:8px; margin-top:10px; } .nv-tres .nv-bt { margin:0; } .nv-tres .btn { padding:10px; }
+  .nv-x { border:0; background:none; color:var(--mudo); font-size:18px; padding:6px 4px 6px 10px; cursor:pointer; }
   body:not(.nv-todas) #categoria { display:none; } #form.resgate #nvCats { display:none; }
   .lc .m .pd { white-space:nowrap; } .lc .v button.btn.forte { background:color-mix(in srgb, var(--ok) 18%, transparent) !important; color:color-mix(in srgb, var(--ok) 60%, var(--texto)) !important; border:1px solid color-mix(in srgb, var(--ok) 45%, transparent) !important; }
   .rs-atalhos button { border-color:var(--linha) !important; }
@@ -3647,6 +3823,7 @@ function olhosSenha(raiz) {
       <button type="button" data-a="lista" data-f="Entrada"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg><span>Recebimentos</span></button>
       <button type="button" data-a="lista" data-f="Cartão"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg><span>Cartões de crédito</span></button>
       <button type="button" data-a="caixinhas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/></svg><span>Caixinhas</span></button>
+      <button type="button" data-a="invest"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg><span>Investimentos</span></button>
       <button type="button" data-a="lista" data-f="Pendente"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Pendentes</span></button>
     <div class="grupo">Organização</div>
       <button type="button" data-a="tarefas"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg><span>Tarefas do dia</span></button>
@@ -3782,6 +3959,7 @@ function olhosSenha(raiz) {
     <div id="vSem"></div>
 
     <!-- ===================== CAIXINHAS ===================== -->
+    <div id="vInv"><div class="carregando">Carregando os investimentos…</div></div>
     <div id="vCx"><div class="carregando">Carregando as caixinhas…</div></div>
 
     <!-- ===================== TAREFAS DO DIA e LISTA DE COMPRAS ===================== -->
@@ -4282,6 +4460,7 @@ var IMP = (function () {
     if (a === 'importar' && D) carregarHistImp();
     if (a === 'cadastros' && D) { desenharCad(); carregarRegras(); }
     if (a === 'caixinhas') desenharCx();
+    if (a === 'invest') carregarInv();
     atualizarSubtitulo();
     if (window.TC) TC.aba(a);
     if (window.SEM) SEM.aba(a);
@@ -4588,6 +4767,7 @@ var IMP = (function () {
       (nomes.length ? '<div style="margin-top:8px">' + nomes.slice(0, 5).map(function (x) {
         return '<div class="rs-cat" style="margin-bottom:6px"><span>' + esc(x.n) + '</span><b>' + R(x.v) + '</b><div class="barra"><div style="width:' + (x.v / nomes[0].v * 100).toFixed(1) + '%;background:var(--eco)"></div></div></div>';
       }).join('') + '</div>' : '') +
+      '<button type="button" class="nv-lin" data-nv-inv="1"><span>Saldo, rendimento e meta</span><b>ver ›</b></button>' +
       (I.pend[i < 0 ? P.mesAtual : i] > 0.004 ? '<div class="mini">E ainda ' + R(I.pend[i < 0 ? P.mesAtual : i]) + ' a investir (pendente).</div>' : '');
   }
 
@@ -4650,6 +4830,7 @@ var IMP = (function () {
     var aba = document.body.getAttribute('data-aba');
     if ((aba === 'tarefas' || aba === 'compras') && window.TC) return TC.subtitulo();
     if (aba === 'semana' && window.SEM) return SEM.subtitulo();
+    if (aba === 'invest') { $('subtitulo').textContent = 'Quanto você tem e quanto rendeu'; return; }
     $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
       (aba === 'lista' ? 'Lançamentos: ' : 'Período: ') + nome + '  ·  Ano ' + P.ano;
   }
@@ -5023,7 +5204,7 @@ var IMP = (function () {
         ['Economia','Guardar','<path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/>'],['Cartão','Cartão','<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>']]
       .map(function (a) { return '<button type="button" data-atalho="' + a[0] + '"><i><svg viewBox="0 0 24 24">' + a[2] + '</svg></i>' + a[1] + '</button>'; }).join('') + '</div>';
     if (P.futuro) {
-      h += cardProx(P.prox);
+      h += cardProx(P.prox, periodo < 0 ? cardPlano(P.prox) : '');
       var pf = periodo < 0 ? [] : (P.pend || []).filter(function (x) { return x.mes === i; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
       gResumo.itens = pf;
       if (pf.length) h += '<div class="card"><h3>Já lançado em ' + MESES_NOME[i].toLowerCase() + '</h3><div id="rsPend">' + pf.slice(0, 12).map(function (x, k) { return linhaItem(x, 'r' + k, true); }).join('') + (pf.length > 12 ? '<div class="nota">+ ' + (pf.length - 12) + ' na aba Lançamentos.</div>' : '') + '</div></div>';
@@ -5102,14 +5283,160 @@ var IMP = (function () {
   }
 
   function anoImp() { return Math.min(D.ano, new Date().getFullYear()); }   // extrato sem ano nunca é de um ano que não começou
+  // ---------------- investimentos ----------------
+  var IV = { d: null, ab: '', dif: null, val: '', sim: null, apagar: '' }, seqInv = 0;
+  function carregarInv() {
+    var n = ++seqInv, el = $('vInv');
+    if (IV.d) desenharInv();
+    google.script.run.withSuccessHandler(function (d) {
+      if (n !== seqInv) return;
+      IV.d = d; var f = document.activeElement;
+      if (!(f && f.tagName === 'INPUT' && el.contains(f))) desenharInv();
+    }).withFailureHandler(function (e) { if (n === seqInv && !IV.d) el.innerHTML = '<div class="carregando">' + esc(e.message || e) + '</div>'; }).lfInvest();
+  }
+  function linhasInv(A, B, rot, dica) {   // A = tracejada (o que você colocou), B = cheia (saldo)
+    var W = 320, H = 130, n = B.length, mx = Math.max.apply(null, A.concat(B, [1])) * 1.06, mn = Math.min.apply(null, A.concat(B, [0]));
+    var x = function (i) { return 4 + (W - 8) * (n > 1 ? i / (n - 1) : 0.5); }, y = function (v) { return H - 18 - (H - 26) * (v - mn) / (mx - mn); };
+    var d = function (L) { return L.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(''); }, w = (W - 8) / Math.max(1, n - 1);
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="margin:10px 0 4px;display:block;max-height:240px"><path d="' + d(B) + 'L' + x(n - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="' + SERIES[2] + '" opacity=".16"/>' +
+      '<path d="' + d(B) + '" fill="none" stroke="' + SERIES[2] + '" stroke-width="2.4"/><path d="' + d(A) + '" fill="none" stroke="' + C.mudo + '" stroke-width="2" stroke-dasharray="5 4"/>' +
+      rot.map(function (r) { return '<text x="' + x(r[0]) + '" y="' + (H - 3) + '" font-size="10" fill="' + C.mudo + '" text-anchor="' + (r[0] === 0 ? 'start' : r[0] === n - 1 ? 'end' : 'middle') + '">' + r[1] + '</text>'; }).join('') +
+      B.map(function (v, i) { return '<rect x="' + (x(i) - w / 2) + '" y="0" width="' + w + '" height="' + H + '" fill="transparent" data-tip="' + esc('<b>' + dica(i) + '</b>' + linhaTip(SERIES[2], 'Saldo', v) + linhaTip(C.mudo, 'Você colocou', A[i])) + '"/>'; }).join('') + '</svg>';
+  }
+  function txtNum(v) { return v ? Number(v).toFixed(2).replace('.', ',').replace(/,00$|(,\d)0$/, '$1') : ''; }
+  function valSim() { var d = IV.d; return IV.sim || { meta: txtNum(d.meta), mes: txtNum(d.mes === null ? Math.round(d.media) : d.mes), taxa: txtNum(d.taxa) }; }
+  function simInv() {   // meta e simulador: quanto o saldo vira colocando X por mês
+    var d = IV.d, q = valSim(), le = function (t) { var v = numBR(String(t).replace('%', '')); return v > 0 ? v : 0; };
+    var meta = le(q.meta), mes = le(q.mes), tx = Math.min(10, le(q.taxa)) / 100, A = [d.tot], B = [d.tot], i, chega = d.tot >= meta ? 0 : -1, s = d.tot;
+    for (i = 1; i <= 600; i++) { s = s * (1 + tx) + mes; if (i <= 36) { B.push(s); A.push(d.tot + mes * i); } if (chega < 0 && meta > 0 && s >= meta) chega = i; if (chega >= 0 && i >= 36) break; }
+    var hj = new Date(), quando = new Date(hj.getFullYear(), hj.getMonth() + Math.max(0, chega), 1);
+    return (meta > 0 ? '<div class="barra" style="margin:12px 0 4px"><div style="width:' + Math.max(0, Math.min(100, d.tot / meta * 100)).toFixed(1) + '%;background:var(--eco)"></div></div><div class="mini">' + Math.max(0, Math.floor(d.tot / meta * 100)) + '%' + (d.tot < meta ? ' · faltam ' + R(meta - d.tot) : '') + '</div>' +
+      '<div class="cx-conf">' + (chega === 0 ? '✓ Você já chegou na meta.' : chega < 0 ? 'Com esses valores, a meta não chega em 50 anos. Aumente o valor por mês.' : 'Nesse ritmo você chega em<br><b style="font-size:20px;color:var(--texto)">' + MESES_NOME[quando.getMonth()].toLowerCase() + ' de ' + quando.getFullYear() + '</b>') + '</div>' : '') +
+      linhasInv(A, B, [[0, 'Hoje'], [12, '1 ano'], [24, '2 anos'], [36, '3 anos']], function (i) { return i ? 'Daqui a ' + i + (i > 1 ? ' meses' : ' mês') : 'Hoje'; }) +
+      legenda([['Com rendimento', SERIES[2]], ['Só o que você coloca', C.mudo]]) +
+      [[12, 'Em 1 ano'], [24, 'Em 2 anos'], [36, 'Em 3 anos']].map(function (t) { return '<div class="rs-cat"><span>' + t[1] + '</span><b>' + R(B[t[0]]) + '</b></div>'; }).join('');
+  }
+  function desenharInv(aviso) {
+    var el = $('vInv'), d = IV.d; if (!d) return;
+    var msg = '<div class="msg' + (aviso ? ' ' + aviso[0] : '') + '" id="invMsg">' + (aviso ? esc(aviso[1]) : '') + '</div>';
+    if (!d.itens.length) {
+      el.innerHTML = msg + '<div class="card"><h3>Investimentos</h3><div class="vazio">Nenhum investimento ainda. Crie uma caixinha com nome de investimento em Cadastros → Economia (ex.: "Investimentos", "Tesouro Selic", "CDB") e guarde dinheiro nela.</div></div>'; return;
+    }
+    var col = Math.round((d.tot - d.rend) * 100) / 100, q = valSim(), S = d.serie;
+    var h = msg + '<div class="card rs-hero"><h3><span>Total investido</span><span class="mini">' + d.itens.length + (d.itens.length > 1 ? ' investimentos' : ' investimento') + '</span></h3><div class="rs-big' + (d.tot < 0 ? ' neg' : '') + '">' + R(d.tot) + '</div>' +
+      '<div class="rs-tres">' + [['Você colocou', R(col)], [d.rend < 0 ? 'Perdeu' : 'Rendeu', R(Math.abs(d.rend))], ['No total', col > 0.004 && Math.abs(d.rend) > 0.004 ? (d.rend < 0 ? '−' : '+') + Math.abs(d.rend / col * 100).toFixed(1).replace('.', ',') + '%' : '—']]
+        .map(function (x) { return '<div><span class="mini">' + x[0] + '</span><b>' + x[1].replace(/^R\$\s?/, '<small>R$</small>') + '</b></div>'; }).join('') + '</div></div>';
+    h += '<div class="card"><h3>Onde está</h3><div class="mini" style="margin-top:-4px">Toque num investimento para atualizar o saldo.</div>' + d.itens.map(function (o, k) {
+      var ab = IV.ab === o.k, x = '<div class="cx-it"><button type="button" class="cx-lin" data-inv="ab" data-k="' + k + '" aria-expanded="' + ab + '"><span>' + icoHtml(o.k.charAt(0) === 'c' ? 'Economia' : 'Saída', o.cat) + esc(o.nome) + '</span><b' + (o.saldo < 0 ? ' class="neg"' : '') + '>' + R(o.saldo) + '<i>' + (ab ? '▾' : '›') + '</i></b></button>' +
+        '<div class="barra"><div style="width:' + (d.tot > 0 ? Math.max(0, Math.min(100, o.saldo / d.tot * 100)) : 0).toFixed(1) + '%;background:var(--eco)"></div></div><div class="mini">' + (Math.abs(o.rend) > 0.004 ? (o.rend > 0 ? 'rendeu ' : 'perdeu ') + R(Math.abs(o.rend)) : 'sem rendimento registrado') + (o.ult ? ' · atualizado em ' + dataBR(o.ult) : '') + '</div>';
+      if (ab) {
+        x += '<div class="cx-conf">Quanto aparece no app do banco agora?<div class="lin"><input id="invBanco" inputmode="decimal" placeholder="Ex.: 1.250,00" value="' + esc(IV.val) + '"><button type="button" class="btn forte" id="invOk" data-inv="cmp" data-k="' + k + '">Comparar</button></div>';
+        if (IV.dif !== null) {
+          var p = IV.dif > 0, cx = o.k.charAt(0) === 'c';
+          x += Math.abs(IV.dif) < 0.005 ? '<div style="margin-top:8px">✔ Está certo: o app e o banco mostram o mesmo valor.</div>' :
+            '<div style="margin-top:8px">No banco tem <b>' + R(Math.abs(IV.dif)) + (p ? ' a mais' : ' a menos') + '</b>. O que foi?</div><div class="nv-tres"><button type="button" class="nv-bt" data-inv="r" data-k="' + k + '">' + (p ? 'Foi rendimento' : 'Foi perda') + '</button>' +
+            (p || cx ? '<button type="button" class="btn" data-inv="lanca" data-k="' + k + '">' + (p ? 'Eu coloquei mais dinheiro' : 'Eu tirei dinheiro') + '</button>' : '') +
+            '<button type="button" class="btn" data-inv="c" data-k="' + k + '">Só corrigir o saldo</button></div><div class="mini" style="margin-top:8px">Rendimento não entra como salário nem muda o saldo da conta.</div>';
+        }
+        x += '</div><div class="cx-acoes" style="margin-top:10px"><button type="button" class="btn eco" data-inv="por" data-k="' + k + '">＋ Investir</button>' + (o.k.charAt(0) === 'c' ? '<button type="button" class="btn" data-inv="tirar" data-k="' + k + '">− Resgatar</button>' : '') + '</div>';
+      }
+      return x + '</div>';
+    }).join('') + '</div>';
+    if (S.length > 1) h += '<div class="card"><h3>Evolução</h3>' + linhasInv(S.map(function (x) { return x.c; }), S.map(function (x) { return x.s; }), [[0, MESES[S[0].m]], [S.length - 1, MESES[S[S.length - 1].m]]], function (i) { return MESES_NOME[S[i].m] + ' de ' + S[i].a; }) +
+      legenda([['Saldo', SERIES[2]], ['O que você colocou', C.mudo]]) + '</div>';
+    h += '<div class="card"><h3>🎯 Meta e simulador</h3><div class="nv-form"><label class="tudo">Quero chegar em (R$)<input data-sim="meta" inputmode="decimal" placeholder="Ex.: 20.000,00" value="' + esc(q.meta) + '"></label>' +
+      '<label>Colocar por mês (R$)<input data-sim="mes" inputmode="decimal" placeholder="Ex.: 300,00" value="' + esc(q.mes) + '"></label><label>Rendimento ao mês (%)<input data-sim="taxa" inputmode="decimal" placeholder="Ex.: 0,8" value="' + esc(q.taxa) + '"></label></div>' +
+      '<div id="invSim">' + simInv() + '</div><button type="button" class="nv-bt" data-inv="meta">Salvar meta</button><div class="mini" style="margin-top:8px">É uma conta de exemplo com o rendimento que você digitou, antes do imposto. Não é promessa de ganho.</div></div>';
+    if (d.hist.length) h += '<div class="card"><h3>Rendimentos e correções</h3>' + d.hist.slice(0, 40).map(function (e) {
+      return '<div class="nv-pl"><span>' + esc(e.nome) + '<span class="mini">' + (e.t === 'c' ? 'correção' : e.v > 0 ? 'rendimento' : 'perda') + ' · ' + dataBR(e.d) + '/' + e.d.slice(0, 4) + '</span></span><b>' + sinalR(e.v, e.v > 0 ? '+' : '−') + (IV.apagar === e.id ? ' <button type="button" class="btn perigo" data-inv="del" data-id="' + e.id + '">Apagar</button>' : '<button type="button" class="nv-x" data-inv="delq" data-id="' + e.id + '" aria-label="Apagar">×</button>') + '</b></div>'; }).join('') + '</div>';
+    h += '<div class="nota">Entram aqui as caixinhas e as categorias de saída com nome de investimento: invest, tesouro, CDB, poupança, ações, previdência, corretora, cripto ou aplicação.</div>';
+    el.innerHTML = h;
+  }
+  function cliqueInv(e) {
+    var b = e.target.closest ? e.target.closest('[data-inv]') : e.target; if (!b) return;
+    var ac = b.dataset.inv, o = b.dataset.k !== undefined ? IV.d.itens[+b.dataset.k] : null;
+    var feito = function (x) { IV.d = x.d; IV.ab = ''; IV.dif = null; IV.val = ''; IV.sim = null; IV.apagar = ''; desenharInv(['ok', '✓ ' + x.msg]); $('invMsg').scrollIntoView({ block: 'center' }); recarregarPainel(); };
+    var chamar = function (txt) { var solta = ocupar(b, txt); return google.script.run.withSuccessHandler(feito).withFailureHandler(function (er) { solta(); var m = $('invMsg'); m.className = 'msg erro'; m.textContent = 'Não deu certo: ' + (er.message || er); m.scrollIntoView({ block: 'center' }); }); };
+    if (ac === 'ab') { IV.ab = IV.ab === o.k ? '' : o.k; IV.dif = null; IV.val = ''; return desenharInv(); }
+    if (ac === 'cmp') { var v = numBR($('invBanco').value); if (!(v >= 0)) { $('invBanco').focus(); return; } IV.val = $('invBanco').value; IV.dif = Math.round((v - o.saldo) * 100) / 100; return desenharInv(); }
+    if (ac === 'r' || ac === 'c') return chamar('Salvando…').lfInvestSaldo({ k: o.k, banco: IV.val, tipo: ac });
+    if (ac === 'meta') return chamar('Salvando…').lfInvestMeta(valSim());
+    if (ac === 'delq') { IV.apagar = b.dataset.id; return desenharInv(); }
+    if (ac === 'del') return chamar('Apagando…').lfInvestTirar(b.dataset.id);
+    var valor = ac === 'lanca' ? Math.abs(IV.dif) : 0, tira = ac === 'tirar' || (ac === 'lanca' && IV.dif < 0); IV.dif = null; IV.val = ''; IV.ab = '';
+    if (o.k.charAt(0) === 'c') return abrirFormCx(tira ? 'Resgate' : 'Economia', o.nome, valor);
+    if (editRef) sairEdicao();
+    preencherFav({ tipo: 'Saída', cat: o.cat, sub: o.sub, valor: valor, status: D.tipos['Saída'].status.filter(function (s) { return s !== 'Pendente'; })[0] });
+    $('data').value = hojeLocal(); mostrar('ok', 'Investir em ' + esc(o.nome) + '.'); setAba('lancar'); scrollTo(0, 0); $('valor').focus();
+  }
+  // ---------------- plano do ano que vem ----------------
+  var PLANO = { ab: false, ed: null, novo: false, msg: null, f: {} };
+  function contaPlano(x) {   // gasto do ano com o plano: a categoria planejada nunca fica abaixo do que já está comprometido
+    var ed = PLANO.ed || {}, t = x.anual;
+    Object.keys(x.catM).concat(Object.keys(ed).filter(function (c) { return !x.catM[c]; })).forEach(function (c) {
+      var v = numBR(ed[c]), M = x.catM[c] || [], K = x.com[c] || [];
+      for (var i = 0; i < 12; i++) t += v > 0 ? Math.max(v, K[i] || 0) : M[i] || 0;
+    });
+    return t;
+  }
+  function topoPlano(x) {
+    var auto = soma(x.meses.map(function (m) { return m.tot; })), pl = contaPlano(x), ent = soma(x.meses.map(function (m) { return m.ent; })), gd = soma(x.meses.map(function (m) { return m.guarda; })), dif = auto - pl;
+    var lin = function (a, v) { return '<div class="rs-cat"><span>' + a + '</span><b>' + v + '</b></div>'; };
+    return (ent > 0.004 ? '<div class="mini">Sobra prevista no ano</div><div class="rs-big' + (ent - pl - gd < 0 ? ' neg' : '') + '">' + R(ent - pl - gd) + '</div>' + lin('Entradas fixas ou já lançadas', R(ent)) : '<div class="mini">Gasto planejado no ano</div><div class="rs-big">' + R(pl) + '</div>') +
+      (ent > 0.004 ? lin('Gastos planejados', '−' + R(pl)) : '') + (gd > 0.004 && ent > 0.004 ? lin('Guardar ou investir', '−' + R(gd)) : '') +
+      '<div class="mini" style="margin-top:6px">' + (Math.abs(dif) < 0.5 ? 'Igual à previsão automática.' : 'A previsão automática é ' + R(auto) + '. Seu plano gasta ' + R(Math.abs(dif)) + (dif > 0 ? ' a menos.' : ' a mais.')) + '</div>' +
+      (ent > 0.004 ? '' : '<div class="mini">Cadastre o salário nos seus fixos para ver quanto sobra.</div>');
+  }
+  function cardPlano(x) {
+    if (!PLANO.ab) return '<button type="button" class="nv-bt" style="margin:0 0 12px" data-pl="abrir">Planejar ' + P.ano + '</button>';
+    if (!PLANO.ed) { PLANO.ed = {}; Object.keys(x.plano).forEach(function (c) { PLANO.ed[c] = txtNum(x.plano[c]); }); }
+    var ed = PLANO.ed, F = PLANO.f, sm = function (c) { return soma(x.catM[c] || []); };
+    var cats = D.tipos['Saída'].cats.filter(function (c) { return !ehInvest('Saída', c); }).sort(function (a, b) { return sm(b) - sm(a); });
+    var h = '<div class="card" id="cardPlano"><h3><span>Planejar ' + P.ano + '</span><button type="button" class="btn" data-pl="fechar">Fechar</button></h3>' + (PLANO.msg ? '<div class="msg ' + PLANO.msg[0] + '">' + esc(PLANO.msg[1]) + '</div>' : '') + '<div id="topoPlano">' + topoPlano(x) + '</div></div>' +
+      '<div class="card"><h3>Quanto gastar por mês</h3><div class="mini">Deixe em branco para seguir a previsão. O valor vira a meta da categoria em ' + P.ano + '.</div>' + cats.map(function (c) {
+        var m = sm(c) / 12, k = Math.max.apply(null, (x.com[c] || []).concat([0]));
+        return '<label class="nv-pl"><span>' + icoHtml('Saída', c) + esc(c) + '<span class="mini">previsto ' + R(m) + '/mês' + (k > 0.004 ? ' · até ' + R(k) + ' já certo' : '') + '</span></span><input data-plc="' + esc(c) + '" inputmode="decimal" placeholder="' + (OCULTO ? '' : txtNum(Math.round(m)) || '0') + '" value="' + esc(ed[c] || '') + '"></label>'; }).join('') +
+      '<button type="button" class="nv-bt" data-pl="salvar">Salvar plano</button></div>';
+    var tA = soma(x.anuais.map(function (a) { return a.valor; }));
+    h += '<div class="card"><h3><span>Contas que vêm uma vez por ano</span><button type="button" class="btn" data-pl="novo">' + (PLANO.novo ? 'Cancelar' : '+ Incluir') + '</button></h3>' +
+      (PLANO.novo ? '<div class="nv-form"><label class="tudo">Nome<input data-plf="nome" maxlength="40" placeholder="Ex.: IPVA" value="' + esc(F.nome || '') + '"></label><label>Valor (R$)<input data-plf="valor" inputmode="decimal" placeholder="0,00" value="' + esc(F.valor || '') + '"></label>' +
+        '<label>Categoria<select data-plf="cat"><option value="">Escolha…</option>' + cats.map(function (c) { return '<option' + (c === F.cat ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+        '<label>Mês<select data-plf="mes">' + MESES_NOME.map(function (m, i) { return '<option value="' + i + '"' + (i === +(F.mes || 0) ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select></label><label>Dia<input data-plf="dia" type="number" inputmode="numeric" min="1" max="31" value="' + esc(F.dia || '10') + '"></label></div><button type="button" class="nv-bt" data-pl="incluir">Incluir conta</button>' : '') +
+      (x.anuais.length ? x.anuais.map(function (a) { return '<div class="nv-pl"><span>' + icoHtml('Saída', a.cat) + esc(a.nome) + '<span class="mini">' + a.dia + ' de ' + MESES_NOME[a.mes].toLowerCase() + ' · ' + esc(a.cat) + '</span></span><b>' + R(a.valor) + '<button type="button" class="nv-x" data-pl="tirar" data-id="' + a.id + '" aria-label="Tirar ' + esc(a.nome) + '">×</button></b></div>'; }).join('') +
+        '<div class="cx-conf">Guardando <b>' + R(tA / 12) + '</b> por mês, essas contas ficam cobertas. No mês de cada uma, ela aparece no Início junto com os fixos para você lançar.</div>'
+        : PLANO.novo ? '' : '<div class="mini">IPVA, IPTU, seguro, matrícula, viagem… Elas entram na previsão do mês certo.</div>') + '</div>';
+    return h;
+  }
+  function cliquePlano(b) {
+    var ac = b.dataset.pl, ir = function (id) { var e = $(id); if (e) scrollTo({ top: e.getBoundingClientRect().top + scrollY - 70, behavior: 'smooth' }); };
+    if (ac === 'abrir') { PLANO.ab = true; PLANO.ed = null; PLANO.msg = null; desenharPainel(); return ir('cardPlano'); }
+    if (ac === 'fechar') { PLANO.ab = false; PLANO.ed = null; PLANO.novo = false; return desenharPainel(); }
+    if (ac === 'novo') { PLANO.novo = !PLANO.novo; PLANO.f = {}; return desenharPainel(); }
+    var solta = ocupar(b, ac === 'tirar' ? '…' : 'Salvando…'), run = google.script.run.withSuccessHandler(function (r) {
+      PLANO.msg = ['ok', '✓ ' + r.msg]; if (ac === 'incluir') { PLANO.novo = false; PLANO.f = {}; }
+      google.script.run.withSuccessHandler(function (d) { D = d; if (document.body.getAttribute('data-aba') === 'cadastros') desenharCad(); }).lfDados();   // as metas mudaram
+      recarregarPainel(); ir('cardPlano');
+    }).withFailureHandler(function (e) { solta(); PLANO.msg = ['erro', e.message || String(e)]; desenharPainel(); ir('cardPlano'); });
+    if (ac === 'salvar') return run.lfPlanoSalvar({ ano: P.ano, cats: PLANO.ed });
+    if (ac === 'tirar') return run.lfPlanoAnual({ ano: P.ano, tirar: b.dataset.id });
+    if (ac === 'incluir') return run.lfPlanoAnual({ ano: P.ano, nome: PLANO.f.nome, valor: PLANO.f.valor, cat: PLANO.f.cat, mes: PLANO.f.mes || 0, dia: PLANO.f.dia || 10 });
+  }
+  document.addEventListener('input', function (e) {
+    var t = e.target.dataset || {};
+    if (t.plc) { PLANO.ed[t.plc] = e.target.value; $('topoPlano').innerHTML = topoPlano(P.prox); }
+    else if (t.plf) PLANO.f[t.plf] = e.target.value;
+    else if (t.sim) { var q = valSim(); IV.sim = { meta: q.meta, mes: q.mes, taxa: q.taxa }; IV.sim[t.sim] = e.target.value; $('invSim').innerHTML = simInv(); }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'invBanco') { e.preventDefault(); cliqueInv({ target: $('invOk') }); } });
+
   function linkProx() { var a = P.ano + 1; return '<button type="button" class="nv-lin" data-nv-ano="' + a + '"><span>Previsão de gastos de ' + a + '</span><b>ver ›</b></button>'; }
   // previsão de gastos de um ano que ainda não começou
-  function cardProx(x) {
+  function cardProx(x, meio) {
     if (!x) return '';
     var tot = soma(x.meses.map(function (m) { return m.tot; })), mx = Math.max.apply(null, x.meses.map(function (m) { return m.tot; }).concat([1])), s = periodo, q = s >= 0 ? x.meses[s] : null;
     var sm = function (k) { return q ? q[k] : soma(x.meses.map(function (m) { return m[k]; })); };
-    if (!(tot > 0.004)) return '<div class="card"><h3>Previsão de gastos de ' + P.ano + '</h3><div class="vazio">Ainda não há fixos, parcelas nem gastos lançados para calcular.</div></div>';
-    var P3 = [['Fixos', 'fix', SERIES[6]], ['Cartão já comprado', 'ct', SERIES[3]], ['Gastos do dia a dia (média)', 'vari', SERIES[1]]];
+    if (!(tot > 0.004)) return '<div class="card"><h3>Previsão de gastos de ' + P.ano + '</h3><div class="vazio">Ainda não há fixos, parcelas nem gastos lançados para calcular.</div></div>' + (meio || '');
+    var P3 = [[x.anuais.length ? 'Fixos e contas anuais' : 'Fixos', 'fix', SERIES[6]], ['Cartão já comprado', 'ct', SERIES[3]], ['Gastos do dia a dia (média)', 'vari', SERIES[1]]];
     var cats = Object.keys(x.cats).map(function (c) { return { n: c, v: x.cats[c] }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
     var ent = sm('ent'), gd = sm('guarda');
     return '<div class="card"><h3><span>Previsão de gastos de ' + (q ? MESES_NOME[s].toLowerCase() + ' de ' : '') + P.ano + '</span>' + (q ? '<button type="button" class="btn" data-nv-px="' + s + '">Ver o ano</button>' : '') + '</h3><div class="rs-big">' + R(q ? q.tot : tot) + '</div>' +
@@ -5122,7 +5449,7 @@ var IMP = (function () {
       (gd > 0.004 ? '<div class="rs-g6det"><span>Guardar ou investir (fora do gasto)</span><b>' + R(gd) + '</b></div>' : '') +
       '<div class="mini" style="margin-top:10px">' + (x.base ? 'O dia a dia repete a média ' + (x.parcial ? 'deste mês' : x.base > 1 ? 'dos últimos ' + x.base + ' meses fechados' : 'do último mês fechado') + '. ' : '') +
       (x.nFix ? 'Os fixos vêm do seu cadastro.' : 'Você ainda não tem fixos de saída cadastrados: com eles a previsão fica mais certa.') + ' Compras parceladas novas mudam a conta.</div></div>' +
-      (q ? '' : '<div class="card"><h3>Por categoria em ' + P.ano + '</h3>' + cats.map(function (c) {
+      (meio || '') + (q ? '' : '<div class="card"><h3>Por categoria em ' + P.ano + '</h3>' + cats.map(function (c) {
         return '<div class="rs-cat"><span>' + icoHtml('Saída', c.n) + esc(c.n) + '</span><b>' + R(c.v) + ' <span class="mini">' + R(c.v / 12) + '/mês</span></b><div class="barra"><div style="width:' + (c.v / cats[0].v * 100).toFixed(1) + '%;background:' + SERIES[1] + '"></div></div></div>'; }).join('') + '</div>');
   }
 
@@ -5293,7 +5620,7 @@ var IMP = (function () {
   // o que cada caixinha mostra: desde o "começar do zero" (se houver) ou o ano todo
   function vistaCx(c, ms) {
     var z = !CXV.anoTodo && P.cxZero;
-    if (!z) return { ini: c.ini, iniRot: 'Inicial / ajuste', guard: c.guard, resg: c.resg, ms: ms, baseRot: 'Saldo inicial / ajuste', baseSub: 'antes de janeiro + ajustes ao banco (Config, coluna V)', baseData: '01/01' };
+    if (!z) return { ini: c.ini, iniRot: 'Inicial / ajuste', guard: c.guard, resg: c.resg, ms: ms, baseRot: 'Saldo inicial / ajuste', baseSub: 'antes de janeiro + ajustes ao banco', baseData: '01/01' };
     var depois = ms.filter(function (m) { return m.data > z.data; });
     var real = depois.filter(function (m) { return !m.pend; });
     return { ini: z.saldos[c.nome] || 0, iniRot: 'Saldo em ' + dataBR(z.data), ms: depois,
@@ -5330,21 +5657,24 @@ var IMP = (function () {
     if (P.cxSemNome && P.cxSemNome.n)
       h += '<div class="cx-aviso">⚠ ' + P.cxSemNome.n + ' resgate' + (P.cxSemNome.n > 1 ? 's' : '') + ' (' + R(P.cxSemNome.v) + ') sem o nome de uma caixinha. Eles saem do total, mas não de uma caixinha. ' +
            'Em Lançamentos → Economia, toque em Editar e escolha de qual caixinha saiu.</div>';
-    h += '<div class="msg" id="cxMsg"></div></div><div class="cx-grade">';
+    h += '<div class="msg" id="cxMsg"></div></div><div class="card cx-lista">';
     cx.forEach(function (c, k) {
-      var v = vs[k], ms = v.ms;
-      h += '<div class="card"><h3><span>' + esc(c.nome) + '</span>' + (Math.abs(c.prev - c.atual) > 0.004 ? '<span class="mini">previsto ' + R(c.prev) + '</span>' : '') + '</h3>' +
-        '<div class="cx-saldo' + (c.atual < 0 ? ' neg' : '') + '">' + R(c.atual) + '</div>' + objCx(c, k) +
-        '<div class="cx-det"><div><span class="mini">' + v.iniRot + '</span><b' + (v.ini < 0 ? ' class="neg"' : '') + '>' + R(v.ini) + '</b></div>' +
-        '<div><span class="mini">Guardado</span>' + sinalR(v.guard, '+') + '</div>' +
-        '<div><span class="mini">Tirado</span>' + sinalR(v.resg, '−') + '</div></div>' +
-        '<div class="cx-acoes"><button type="button" class="btn eco" data-cx="guardar" data-k="' + k + '">＋ Guardar</button>' +
-        '<button type="button" class="btn" data-cx="resgatar" data-k="' + k + '">− Tirar</button>' +
-        '<button type="button" class="btn" data-cx="hist" data-k="' + k + '">' + (CXV.aberta === c.nome ? 'Fechar histórico' : 'Histórico (' + ms.length + ')') + '</button>' +
-        '<button type="button" class="btn" data-cx="conf" data-k="' + k + '">Conferir com o banco</button>' +
-        '<button type="button" class="btn" data-cx="obj" data-k="' + k + '">' + ((P.cxObj || {})[c.nome] ? 'Mudar objetivo' : '🎯 Objetivo') + '</button></div>';
-      if (CXV.conf === c.nome) h += confCx(c, k);
-      if (CXV.aberta === c.nome) h += histCx(v);
+      var v = vs[k], ms = v.ms, ab = CXV.det === c.nome, ob = (P.cxObj || {})[c.nome], pc = ob ? Math.max(0, Math.min(1, c.atual / ob)) : 0;
+      h += '<div class="cx-it' + (ab ? ' ab' : '') + '"><button type="button" class="cx-lin" data-cx="det" data-k="' + k + '" aria-expanded="' + ab + '"><span>' + icoHtml('Economia', c.nome) + esc(c.nome) + '</span><b' + (c.atual < 0 ? ' class="neg"' : '') + '>' + R(c.atual) + '<i>' + (ab ? '▾' : '›') + '</i></b></button>' +
+        (ob ? '<div class="barra"><div style="width:' + (pc * 100).toFixed(1) + '%;background:' + (c.atual < ob - 0.004 ? 'var(--eco)' : 'var(--ok)') + '"></div></div><div class="mini">' + (c.atual < ob - 0.004 ? Math.round(pc * 100) + '% de ' + R(ob) + ' · faltam ' + R(ob - c.atual) : '✓ objetivo de ' + R(ob) + ' alcançado') + '</div>' : '');
+      if (ab) {
+        h += '<div class="cx-det"><div><span class="mini">' + v.iniRot + '</span><b' + (v.ini < 0 ? ' class="neg"' : '') + '>' + R(v.ini) + '</b></div>' +
+          '<div><span class="mini">Guardado</span>' + sinalR(v.guard, '+') + '</div>' +
+          '<div><span class="mini">Tirado</span>' + sinalR(v.resg, '−') + '</div>' +
+          (Math.abs(c.prev - c.atual) > 0.004 ? '<div><span class="mini">Previsto com os pendentes</span><b>' + R(c.prev) + '</b></div>' : '') + '</div>' +
+          '<div class="cx-acoes"><button type="button" class="btn eco" data-cx="guardar" data-k="' + k + '">＋ Guardar</button>' +
+          '<button type="button" class="btn" data-cx="resgatar" data-k="' + k + '">− Tirar</button>' +
+          '<button type="button" class="btn" data-cx="hist" data-k="' + k + '">' + (CXV.aberta === c.nome ? 'Fechar histórico' : 'Histórico (' + ms.length + ')') + '</button>' +
+          '<button type="button" class="btn" data-cx="conf" data-k="' + k + '">Conferir com o banco</button>' +
+          '<button type="button" class="btn" data-cx="obj" data-k="' + k + '">' + (ob ? 'Mudar objetivo' : '🎯 Objetivo') + '</button></div>' + objCx(c, k);
+        if (CXV.conf === c.nome) h += confCx(c, k);
+        if (CXV.aberta === c.nome) h += histCx(v);
+      }
       h += '</div>';
     });
     h += '</div><div class="nota">Como o saldo é calculado: inicial / ajuste + guardado − tirado. "Ajustar ao banco" muda só o inicial / ajuste: não cria lançamento e não mexe nas entradas nem no saldo do mês. Tirar da caixinha é lançado como Entrada "' + RESG + '": entra no saldo do mês, mas não conta como ganho. Pendentes só entram no previsto.</div>';
@@ -5352,11 +5682,6 @@ var IMP = (function () {
   }
   function objCx(c, k) {
     var ob = (P.cxObj || {})[c.nome], h = '';
-    if (ob) {
-      var pc = Math.max(0, Math.min(1, c.atual / ob)), falta = ob - c.atual;
-      h += '<div class="cx-obj"><div class="cx-objtop"><span>🎯 ' + Math.round(pc * 100) + '% de ' + R(ob) + '</span><span>' + (falta > 0.004 ? 'faltam <b>' + R(falta) + '</b>' : '<b class="ok">✓ objetivo alcançado</b>') + '</span></div>' +
-           '<div class="barra"><div style="width:' + (pc * 100).toFixed(1) + '%;background:' + (falta > 0.004 ? 'var(--eco)' : 'var(--ok)') + '"></div></div></div>';
-    }
     if (CXV.obj === c.nome)
       h += '<div class="cx-conf">Quanto você quer juntar nesta caixinha?<div class="lin"><input id="cxObjV" inputmode="decimal" placeholder="Ex.: 10.000,00" value="' + (ob ? String(ob).replace('.', ',') : '') + '">' +
            '<button type="button" class="btn forte" data-cx="objOk" data-k="' + k + '">Salvar</button><button type="button" class="btn" data-cx="objX" data-k="' + k + '">Cancelar</button>' +
@@ -5382,7 +5707,7 @@ var IMP = (function () {
     var d = r.dif, a = Math.abs(d), h = '<div class="cx-conf">';
     if (a < 0.005) return h + '✔ Está certo: o app e o banco mostram ' + R(c.atual) + '.<div class="lin"><button type="button" class="btn" data-cx="confX">OK</button></div></div>';
     h += 'No banco tem <b>' + R(a) + (d > 0 ? ' a mais' : ' a menos') + '</b> que no app (' + R(r.banco) + ' contra ' + R(c.atual) + ').' +
-      '<div class="lin"><button type="button" class="btn forte" data-cx="ajusta" data-k="' + k + '">Só ajustar o saldo</button>' +
+      '<div class="lin">' + (ehInvest('Economia', c.nome) && P.ano >= new Date().getFullYear() ? '<button type="button" class="btn forte" data-cx="rend" data-k="' + k + '">' + (d > 0 ? 'Foi rendimento' : 'Foi perda') + '</button>' : '') + '<button type="button" class="btn' + (ehInvest('Economia', c.nome) ? '' : ' forte') + '" data-cx="ajusta" data-k="' + k + '">Só ajustar o saldo</button>' +
       '<button type="button" class="btn" data-cx="' + (d > 0 ? 'lancaG' : 'lancaR') + '" data-k="' + k + '">' + (d > 0 ? 'Lançar como guardado' : 'Lançar o que saiu') + '</button>' +
       '<button type="button" class="btn" data-cx="confX">Cancelar</button></div>' +
       '<div class="mini" style="margin-top:6px">"Só ajustar" muda o saldo da caixinha para ' + R(r.banco) + ' sem criar lançamento: entradas, saídas e o saldo do mês continuam iguais. ' +
@@ -5448,6 +5773,7 @@ var IMP = (function () {
           CXV.obj = ''; desenharCx(); mostrarCx('ok', '✓ ' + x.msg); recarregarPainel(); })
         .withFailureHandler(function (er) { soltaO(); mostrarCx('erro', er.message || String(er)); }).lfCxObjetivo(c.nome, valObj);
     }
+    if (ac === 'det') { CXV.det = CXV.det === c.nome ? '' : c.nome; CXV.conf = CXV.obj = CXV.aberta = ''; CXV.res = null; return desenharCx(); }
     if (ac === 'hist') { CXV.aberta = CXV.aberta === c.nome ? '' : c.nome; return desenharCx(); }
     if (ac === 'conf') { CXV.conf = c.nome; CXV.res = null; desenharCx(); return $('cxBanco').focus(); }
     if (ac === 'confX') { CXV.conf = ''; CXV.res = null; return desenharCx(); }
@@ -5486,6 +5812,11 @@ var IMP = (function () {
     }
     var r = CXV.res; if (!r) return;
     if (ac === 'lancaG' || ac === 'lancaR') { CXV.conf = ''; CXV.res = null; desenharCx(); return abrirFormCx(ac === 'lancaG' ? 'Economia' : 'Resgate', c.nome, Math.abs(r.dif)); }
+    if (ac === 'rend') {
+      var soltaR = ocupar(b, 'Registrando…');
+      return google.script.run.withSuccessHandler(function (x) { CXV.conf = ''; CXV.res = null; IV.d = x.d; desenharCx(); mostrarCx('ok', '✓ ' + x.msg); recarregarPainel(); })
+        .withFailureHandler(function (er) { soltaR(); mostrarCx('erro', 'Não deu certo: ' + (er.message || er)); }).lfInvestSaldo({ k: 'c|' + c.nome, banco: r.banco.toFixed(2), tipo: 'r' });
+    }
     if (ac === 'ajusta') return ajustarCx([{ nome: c.nome, banco: r.banco }], b);
   }
 
@@ -5555,6 +5886,7 @@ var IMP = (function () {
     if (!P.erro) preencherFiltro();
     desenharPainel();
     if (document.body.getAttribute('data-aba') === 'caixinhas') desenharCx();
+    if (document.body.getAttribute('data-aba') === 'invest') { if (!doCache) carregarInv(); } else IV.d = null;
     if (document.body.getAttribute('data-aba') === 'lista' && !LISTA) carregarLista();
     if (!doCache) { marcarAtualizando(false); gravarCache(); }
   }
@@ -5626,6 +5958,9 @@ var IMP = (function () {
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-nvc]'); if (b) { $('categoria').value = b.dataset.nvc; CAT_OK = true; document.body.classList.remove('nv-todas'); atualizarSubs(''); return; }
     if (e.target.closest('[data-nvmais]')) { document.body.classList.toggle('nv-todas'); return; }
+    if (e.target.closest('[data-inv]')) return cliqueInv(e);
+    if ((b = e.target.closest('[data-pl]'))) return cliquePlano(b);
+    if (e.target.closest('[data-nv-inv]')) { setAba('invest'); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-ano]'))) { trocarAno(b.dataset.nvAno); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-px]'))) { mudarPeriodo(periodo === +b.dataset.nvPx ? -1 : +b.dataset.nvPx); return; }
     if (e.target.closest('[data-nv-ff]')) { FAT_AB = true; desenharPainel(); return; }
@@ -6555,6 +6890,7 @@ var IMP = (function () {
   function trocarAno(ano) {
     mostrarCad('ok', 'Abrindo ' + ano + '…'); marcarAtualizando(true);
     google.script.run.withSuccessHandler(function (r) {
+      PLANO.ab = PLANO.novo = false; PLANO.ed = PLANO.msg = null;
       painelPronto = false; LISTA = null; ANO_L = null; CAD.aberta = ''; CAD.criado = null;
       iniciar(r, false); recarregarPainel(); desenharCad(); atualizarSubtitulo();
       if (document.body.getAttribute('data-aba') === 'lista') $('lista').innerHTML = '<div class="carregando">Abrindo ' + r.ano + '…</div>';
