@@ -538,6 +538,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return res;
   }
 
+  async function lfVoltarAno(ano) { try { sessionStorage.setItem(K_ANO, JSON.stringify({ ano: Number(ano), hoje: new Date().getFullYear() })); } catch (e) {} return true; }
   async function lfUsarAno(ano) {
     ano = Number(ano);
     if (!(ano > 1990 && ano < 2200)) throw new Error('Ano inválido.');
@@ -802,6 +803,9 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     var ano = await anoUso(), rows = await lancsAno(ano), p;
     try { p = await painel(ano, rows); } catch (e) { if (e.login || e instanceof TypeError) throw e; p = { erro: e.message }; }
     if (!p.erro) { try { await extrasPainel(p, ano, rows); } catch (e) { if (e.login || e instanceof TypeError) throw e; } }
+    // meses deste ano antes do primeiro lançamento de todos: não têm saldo de verdade, só o saldo inicial e os acertos com o banco
+    var pri = p.erro ? null : (await sel('lancamentos', 'select=data&order=data.asc&limit=1'))[0];
+    p.comeca = pri && anoDe(pri.data) === ano ? mesDe(pri.data) : 0;
     p.subsUsadas = subsUsadas(rows.concat((await cartoes()).map(function (c) { return { tipo: 'Saída', categoria: c.categoria, subcategoria: c.subcategoria || '' }; })));
     return p;
   }
@@ -2336,7 +2340,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
       lfInvest: lfInvest, lfInvestSaldo: lfInvestSaldo, lfInvestTirar: lfInvestTirar, lfInvestMeta: lfInvestMeta, lfPlanoSalvar: lfPlanoSalvar, lfPlanoAnual: lfPlanoAnual,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
-      lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfCriarAno: lfCriarAno,
+      lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfVoltarAno: lfVoltarAno, lfCriarAno: lfCriarAno,
       lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
     },
     _int: { painel: painel, parcela: parcela, numero: numero, prepararItens: prepararItens, sugerir: sugerir }
@@ -2884,6 +2888,12 @@ function olhosSenha(raiz) {
   .periodos .perAno { flex:0 0 auto; margin:0; padding:0 16px; cursor:pointer; }
   .periodos .perMes { flex:1; min-width:0; margin:0; position:relative; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 14px 0 16px; }
   .periodos .perQual { flex:0 0 auto; gap:4px; padding:0 10px 0 14px; }
+  .periodos { position:relative; } .periodos .perQual { font:inherit; font-size:15px; font-weight:550; cursor:pointer; }
+  .nv-menu { position:absolute; left:0; top:48px; z-index:20; min-width:180px; padding:6px; border:1px solid var(--linha); border-radius:14px; background:var(--cartao); box-shadow:0 12px 32px #0008; }
+  .nv-menu[hidden] { display:none; }
+  .nv-menu button { display:flex; justify-content:space-between; align-items:center; gap:12px; width:100%; min-height:46px; padding:0 14px; border:0; border-radius:10px; background:none; color:var(--texto); font:inherit; font-size:16px; text-align:left; cursor:pointer; }
+  .nv-menu button.on { background:color-mix(in srgb, var(--destaque) 22%, transparent) !important; color:var(--texto) !important; box-shadow:none; }
+  .nv-menu small { color:var(--mudo); font-size:12px; font-weight:400; }
   .periodos .perMes span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .periodos .perMes svg { flex:0 0 auto; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
   /* a lista que abre é a do próprio sistema (no iPhone, o menu do iOS); o select fica invisível por cima do botão */
@@ -4492,18 +4502,29 @@ var IMP = (function () {
     return o;
   }
   function mesRef() { return periodo < 0 ? P.mesAtual : periodo; }
+  // Só redesenha quando muda o ano ou a lista de anos: refazer os botões com um menu aberto fazia a escolha se perder no iPhone.
+  var ANO_ABRE = 0, MES_ABRE = null;   // ano que está abrindo e o mês que deve aparecer nele
+  function anosMenu() {
+    var h = new Date().getFullYear(), l = ((D && D.anos) || []).concat([P.ano, h, h + 1]).map(Number);
+    return l.filter(function (a, i) { return l.indexOf(a) === i; }).sort(function (a, b) { return a - b; });
+  }
   function desenharPeriodos() {
-    var anos = D && D.anos && D.anos.length ? D.anos : [P.ano], seta = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
-    var h = '<label class="perMes perQual"><span>' + P.ano + '</span>' + seta + '<select id="anoSel" aria-label="Escolher o ano">' +
-            anos.map(function (a) { return '<option' + (a === P.ano ? ' selected' : '') + '>' + a + '</option>'; }).join('') + '</select></label>' +
-            '<button type="button" class="perAno" id="perAno">Ano todo</button>' +
-            '<label class="perMes" id="perMes"><span id="perMesTxt">Escolher mês</span>' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
-            '<select id="perSel" aria-label="Escolher o mês"><option value="" disabled>Escolher mês</option>';
-    MESES_NOME.forEach(function (m, i) { h += '<option value="' + i + '">' + m + '</option>'; });
-    $('periodos').innerHTML = h + '</select></label>';
+    var seta = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>', anos = anosMenu(), ch = P.ano + '|' + anos.join();
+    if (!$('perSel')) {
+      var h = '<button type="button" class="perMes perQual" id="anoBt" aria-haspopup="true" aria-expanded="false" aria-label="Escolher o ano"><span id="anoTxt"></span>' + seta + '</button>' +
+              '<button type="button" class="perAno" id="perAno">Ano todo</button>' +
+              '<label class="perMes" id="perMes"><span id="perMesTxt">Escolher mês</span>' + seta + '<select id="perSel" aria-label="Escolher o mês"><option value="" disabled>Escolher mês</option>';
+      MESES_NOME.forEach(function (m, i) { h += '<option value="' + i + '">' + m + '</option>'; });
+      $('periodos').innerHTML = h + '</select></label><div class="nv-menu" id="anoMenu" hidden></div>';
+    }
+    if ($('periodos').dataset.ch !== ch) {
+      $('periodos').dataset.ch = ch;
+      $('anoMenu').innerHTML = anos.map(function (a) { return '<button type="button" data-ano="' + a + '" class="' + (a === P.ano ? 'on' : '') + '">' + a + (a > new Date().getFullYear() ? '<small>previsão</small>' : '') + '</button>'; }).join('');
+    }
+    $('anoTxt').textContent = ANO_ABRE || P.ano;
     marcarPeriodo();
   }
+  function menuAno(abre) { var m = $('anoMenu'); if (!m) return; m.hidden = !abre; $('anoBt').setAttribute('aria-expanded', String(!!abre)); }
   function marcarPeriodo() {
     faixaAno();
     if (!$('perSel')) return;
@@ -5048,9 +5069,9 @@ var IMP = (function () {
   var tToast = null;
   function toast(txt, volta) {
     var t = $('nvToast') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'nvToast' }));
-    t.innerHTML = '<span>' + esc(txt) + '</span><button type="button">Desfazer</button>'; t.className = 've';
+    t.innerHTML = '<span>' + esc(txt) + '</span>' + (volta ? '<button type="button">Desfazer</button>' : ''); t.className = 've';
     clearTimeout(tToast); tToast = setTimeout(function () { t.className = ''; }, 6000);
-    t.querySelector('button').onclick = function () { t.className = ''; volta(); };
+    if (volta) t.querySelector('button').onclick = function () { t.className = ''; volta(); };
   }
   function toastExcluido(r) {
     toast('Lançamento excluído', function () {
@@ -5210,7 +5231,12 @@ var IMP = (function () {
       if (pf.length) h += '<div class="card"><h3>Já lançado em ' + MESES_NOME[i].toLowerCase() + '</h3><div id="rsPend">' + pf.slice(0, 12).map(function (x, k) { return linhaItem(x, 'r' + k, true); }).join('') + (pf.length > 12 ? '<div class="nota">+ ' + (pf.length - 12) + ' na aba Lançamentos.</div>' : '') + '</div></div>';
       $('vResumo').innerHTML = h + (periodo < 0 ? '' : cardFatura(i)) + atalhos; return;
     }
-    if (!P.futuro && i <= P.mesAtual) {
+    if (!P.futuro && i < P.comeca) {
+      var ini = m.sa - m.sm, vai = i < P.mesAtual ? P.ano + 1 : 0;
+      h += '<div class="card"><h3>' + MESES_NOME[i] + ' de ' + P.ano + '</h3><div class="vazio">Nada lançado neste mês. Seu primeiro lançamento é de ' + MESES_NOME[P.comeca].toLowerCase() + '.</div>' +
+        (Math.abs(ini) > 0.004 ? '<div class="rs-g6det"><span>Saldo inicial + acertos com o banco</span><b>' + R(ini) + '</b></div><div class="mini" style="margin-top:8px">Não é dinheiro que entrou em ' + MESES_NOME[i].toLowerCase() + '. É o ponto de partida que faz o saldo de hoje bater com o banco.</div>' : '') +
+        (vai ? '<button type="button" class="nv-bt" data-nv-mes="' + i + '">Ver ' + MESES_NOME[i].toLowerCase() + ' de ' + vai + '</button>' : '') + '</div>' + atalhos;
+    } else if (!P.futuro && i <= P.mesAtual) {
       var cmp = '';
       if (i > 0) {
         var dif = m.sa - M[i - 1].sa;
@@ -5427,6 +5453,8 @@ var IMP = (function () {
     else if (t.plf) PLANO.f[t.plf] = e.target.value;
     else if (t.sim) { var q = valSim(); IV.sim = { meta: q.meta, mes: q.mes, taxa: q.taxa }; IV.sim[t.sim] = e.target.value; $('invSim').innerHTML = simInv(); }
   });
+  document.addEventListener('click', function (e) { if (!(e.target.closest && e.target.closest('#anoBt, #anoMenu'))) menuAno(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menuAno(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'invBanco') { e.preventDefault(); cliqueInv({ target: $('invOk') }); } });
 
   function linkProx() { var a = P.ano + 1; return '<button type="button" class="nv-lin" data-nv-ano="' + a + '"><span>Previsão de gastos de ' + a + '</span><b>ver ›</b></button>'; }
@@ -5881,7 +5909,8 @@ var IMP = (function () {
   }
   function aplicarPainel(p, doCache) {
     P = p;
-    if (!P.erro && !painelPronto) { painelPronto = true; periodo = P.futuro ? -1 : P.mesAtual; desenharPeriodos(); }
+    if (P.erro && ANO_ABRE) fimAno();
+    if (!P.erro && !painelPronto) { painelPronto = true; periodo = MES_ABRE !== null ? MES_ABRE : P.futuro ? -1 : P.mesAtual; fimAno(); desenharPeriodos(); }
     juntarSubs();
     if (!P.erro) preencherFiltro();
     desenharPainel();
@@ -5890,12 +5919,12 @@ var IMP = (function () {
     if (document.body.getAttribute('data-aba') === 'lista' && !LISTA) carregarLista();
     if (!doCache) { marcarAtualizando(false); gravarCache(); }
   }
-  var seqPainel = 0;
+  var seqPainel = 0, seqDados = 0;
   function recarregarPainel() {
     var n = ++seqPainel;
     marcarAtualizando(true);
     google.script.run.withSuccessHandler(function (p) { if (n === seqPainel) aplicarPainel(p, false); })
-      .withFailureHandler(function () { if (n === seqPainel) marcarAtualizando(false); }).lfPainel();
+      .withFailureHandler(function (e) { if (n !== seqPainel) return; marcarAtualizando(false); if (ANO_ABRE) falhouAno(e); }).lfPainel();
   }
 
   // ---------------- formulário ----------------
@@ -5961,6 +5990,7 @@ var IMP = (function () {
     if (e.target.closest('[data-inv]')) return cliqueInv(e);
     if ((b = e.target.closest('[data-pl]'))) return cliquePlano(b);
     if (e.target.closest('[data-nv-inv]')) { setAba('invest'); scrollTo(0, 0); return; }
+    if ((b = e.target.closest('[data-nv-mes]'))) { trocarAno(P.ano + 1, +b.dataset.nvMes); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-ano]'))) { trocarAno(b.dataset.nvAno); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-px]'))) { mudarPeriodo(periodo === +b.dataset.nvPx ? -1 : +b.dataset.nvPx); return; }
     if (e.target.closest('[data-nv-ff]')) { FAT_AB = true; desenharPainel(); return; }
@@ -6887,15 +6917,29 @@ var IMP = (function () {
       return cadChamar(b, 'lfCriarAno', undefined, 'Criando a planilha (pode levar até 1 minuto)…');
     }
   }
-  function trocarAno(ano) {
-    mostrarCad('ok', 'Abrindo ' + ano + '…'); marcarAtualizando(true);
+  function trocarAno(ano, mes) {
+    ano = +ano; if (!P || P.erro || ANO_ABRE === ano) return;
+    MES_ABRE = mes === undefined ? (periodo >= 0 && periodo !== P.mesAtual ? periodo : null) : mes;
+    ANO_ABRE = ano; seqDados++; seqPainel++;   // o que ainda estava chegando do ano anterior não vale mais
+    var n = seqDados;
+    desenharPeriodos(); mostrarCad('ok', 'Abrindo ' + ano + '…'); marcarAtualizando(true); $('vResumo').style.opacity = $('vPainel').style.opacity = '.45';
     google.script.run.withSuccessHandler(function (r) {
+      if (n !== seqDados) return;
       PLANO.ab = PLANO.novo = false; PLANO.ed = PLANO.msg = null;
       painelPronto = false; LISTA = null; ANO_L = null; CAD.aberta = ''; CAD.criado = null;
       iniciar(r, false); recarregarPainel(); desenharCad(); atualizarSubtitulo();
       if (document.body.getAttribute('data-aba') === 'lista') $('lista').innerHTML = '<div class="carregando">Abrindo ' + r.ano + '…</div>';
       mostrarCad('ok', 'Mostrando ' + r.ano + '.');
-    }).withFailureHandler(function (e) { marcarAtualizando(false); desenharPeriodos(); mostrarCad('erro', e.message || e); desenharCad(); }).lfUsarAno(+ano);
+    }).withFailureHandler(function (e) { if (n === seqDados) falhouAno(e); }).lfUsarAno(ano);
+  }
+  function fimAno() { ANO_ABRE = 0; MES_ABRE = null; $('vResumo').style.opacity = $('vPainel').style.opacity = ''; }
+  // não abriu: avisa e continua no ano que estava na tela
+  function falhouAno(e) {
+    var ano = ANO_ABRE, t = 'Não consegui abrir ' + ano + ': ' + (e.message || e);
+    fimAno(); marcarAtualizando(false); if (D) D.ano = P.ano; painelPronto = true;
+    google.script.run.lfVoltarAno(P.ano);
+    desenharPeriodos(); desenharCad(); mostrarCad('erro', t); toast(t);
+    if (document.body.getAttribute('data-aba') === 'lista') carregarLista();
   }
 
   function iniciar(d, doCache) {
@@ -6919,6 +6963,7 @@ var IMP = (function () {
     setTipo(['Entrada','Saída','Economia','Cartão','Resgate'].indexOf(t) >= 0 ? t : 'Saída');
     desenharHist(d.historico);
     juntarSubs(); desenharFavs();
+    if (!doCache && P) gravarCache();   // o painel pode ter chegado antes dos dados
     if (document.body.getAttribute('data-aba') === 'lista') carregarLista();
     if (document.body.getAttribute('data-aba') === 'importar') carregarHistImp();
     if (document.body.getAttribute('data-aba') === 'lancar' || innerWidth >= 1320) $('valor').focus();
@@ -6975,9 +7020,10 @@ var IMP = (function () {
     addEventListener('keydown', function (e) { if (e.key === 'Escape') document.body.classList.remove('menu-aberto'); });
     $('periodos').addEventListener('click', function (e) {
       if (e.target.closest('#perAno')) mudarPeriodo(-1);
+      if (e.target.closest('#anoBt')) return menuAno($('anoMenu').hidden);
+      var a = e.target.closest('[data-ano]'); if (a) { menuAno(false); if (+a.dataset.ano !== P.ano) trocarAno(a.dataset.ano); }
     });
     $('periodos').addEventListener('change', function (e) {
-      if (e.target.id === 'anoSel') return trocarAno(e.target.value);
       if (e.target.id === 'perSel' && e.target.value !== '') mudarPeriodo(+e.target.value);
     });
     $('lista').addEventListener('click', acaoItem);
@@ -7131,13 +7177,15 @@ var IMP = (function () {
     if (c && c.dados) { iniciar(c.dados, true); if (c.painel) aplicarPainel(c.painel, true); }
     // 2) busca os dados novos: o formulário (rápido) e o painel (mais pesado) em paralelo
     marcarAtualizando(true);
-    google.script.run.withSuccessHandler(function (d) { iniciar(d, false); })
+    var nD = seqDados, nP = seqPainel;   // se a pessoa trocar de ano antes de chegar, estes dados são do ano anterior
+    google.script.run.withSuccessHandler(function (d) { if (nD === seqDados) iniciar(d, false); })
       .withFailureHandler(function (e) {
         if (!D) $('carregando').textContent = 'Erro ao carregar: ' + (e.message || e);
       })
       .lfDados();
-    google.script.run.withSuccessHandler(function (p) { aplicarPainel(p, false); })
+    google.script.run.withSuccessHandler(function (p) { if (nP === seqPainel) aplicarPainel(p, false); })
       .withFailureHandler(function (e) {
+        if (nP !== seqPainel) return;
         marcarAtualizando(false);
         if (!P) $('carregandoP').textContent = 'Erro ao carregar o painel: ' + (e.message || e);
       })
