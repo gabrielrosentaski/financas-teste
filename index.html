@@ -855,23 +855,26 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function previsaoAno(ano, rows, aj, cts) {
     var fx = lerFixos(aj, ano).lista, hoje = new Date(), hA = hoje.getFullYear(), hM = hoje.getMonth();
     var hist = (await lancsAno(hA - 1)).concat(await lancsAno(hA));
-    var ehFx = function (r) { return !!r.fixo || fx.some(function (f) { return f.tipo === r.tipo && f.cat === r.categoria && f.sub === String(r.subcategoria || '').trim(); }); };
-    var fatura = function (r) { return /fatura/i.test(String(r.subcategoria || '')); };
+    // é fixo também quando foi lançado à mão, na mesma categoria e com o mesmo valor (senão contaria no fixo e na média)
+    var ehFx = function (r) { return !!r.fixo || fx.some(function (f) { return f.tipo === r.tipo && f.cat === r.categoria && (f.sub === String(r.subcategoria || '').trim() || Math.abs(f.valor - N(r.valor)) < 0.005); }); };
+    // pagamento do cartão pode estar como "Fatura…", como "Cartão…" ou só com o nome do cartão: as compras já entram pelo cartão
+    var nomesCt = cad(aj).cartoes.map(semAcento), fatura = function (r) { var x = semAcento(r.subcategoria).trim(); return /fatura|cartao/.test(x) || (x !== '' && nomesCt.indexOf(x) >= 0); };
+    var fora = {}; (Array.isArray(aj.prevFora) ? aj.prevFora : []).forEach(function (k) { fora[k] = true; });
     function mesHist(a, m) {   // gasto que varia num mês que já passou, por categoria
-      var o = { n: 0, c: {}, v: {} }, fl = 0, fat = 0, catF = '';
+      var o = { n: 0, c: {}, v: {}, it: [], fl: 0, fat: 0, catF: '', m: m };
+      var usa = function (x, t, sub) { o.it.push({ id: x.id, n: sub || x.categoria, cat: x.categoria, v: N(x.valor), d: x.data, fora: !!fora[x.id] }); if (!fora[x.id]) o[t][x.categoria] = (o[t][x.categoria] || 0) + N(x.valor); };
       hist.forEach(function (r) {
         if (anoDe(r.data) !== a || mesDe(r.data) !== m || ehPend(r.status)) return;
         o.n++;
         if (r.tipo !== 'Saída' || ehInvest(r.tipo, r.categoria)) return;
-        if (fatura(r)) { fl += N(r.valor); catF = r.categoria; return; }
-        if (!ehFx(r)) o.v[r.categoria] = (o.v[r.categoria] || 0) + N(r.valor);
+        if (fatura(r)) { o.fl += N(r.valor); o.catF = r.categoria; return; }
+        if (!ehFx(r)) usa(r, 'v', String(r.subcategoria || '').trim());
       });
       cts.forEach(function (ct) {
         var v = parcela(ct, a, m); if (!v) return;
-        fat += v;
-        if ((parseInt(ct.parcelas, 10) || 1) < 2) o.c[ct.categoria] = (o.c[ct.categoria] || 0) + v;
+        o.fat += v;
+        if ((parseInt(ct.parcelas, 10) || 1) < 2) usa(ct, 'c', String(ct.descricao || '').trim());
       });
-      if (fl - fat > 1) o.v[catF] = (o.v[catF] || 0) + fl - fat;   // fatura paga sem as compras cadastradas
       return o;
     }
     var ms = [], k, parcial = false;
@@ -879,10 +882,21 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     if (!ms.length) { var at = mesHist(hA, hM), esc = new Date(hA, hM + 1, 0).getDate() / hoje.getDate(); if (at.n) { parcial = true; Object.keys(at.v).forEach(function (c) { at.v[c] *= esc; }); ms.push(at); } }
     var med = { v: {}, c: {} };
     ms.forEach(function (o) { ['v', 'c'].forEach(function (t) { Object.keys(o[t]).forEach(function (c) { med[t][c] = (med[t][c] || 0) + o[t][c] / ms.length; }); }); });
+    // fatura paga sem as compras cadastradas: compara a soma dos meses, porque a fatura pode ser paga no fim do mês anterior
+    var sF = r2(ms.reduce(function (t, o) { return t + o.fl - o.fat; }, 0)), itens = [];
+    if (sF > 1) {
+      var cF = ms.filter(function (o) { return o.catF; })[0].catF;
+      itens.push({ id: 'fatura', n: 'Fatura paga sem as compras cadastradas', cat: cF, v: sF, d: '', fora: !!fora.fatura });
+      if (!fora.fatura) med.v[cF] = (med.v[cF] || 0) + sF / ms.length;
+    }
+    ms.forEach(function (o) { itens = itens.concat(o.it); });
+    itens.sort(function (a, b) { return b.v - a.v; });
+    itens = itens.filter(function (x, k) { return k < 8 || x.fora; });
+    var medC = {}; ['v', 'c'].forEach(function (t) { Object.keys(med[t]).forEach(function (c) { medC[c] = r2((medC[c] || 0) + med[t][c]); }); });
     var ehAnual = {}; fx.forEach(function (f) { if (f.anual) ehAnual[f.desc + '@' + f.dia] = true; });
     var pl = planoDe(aj, ano);
     // catM: previsto por categoria e mês; com: a parte já comprometida (fixos, parcelas e lançados). As contas anuais ficam à parte.
-    var out = { meses: [], cats: {}, catM: {}, com: {}, anual: 0, plano: pl.cats, anuais: pl.anuais, base: ms.length, parcial: parcial, nFix: fx.filter(function (f) { return f.tipo === 'Saída' && !f.anual; }).length };
+    var out = { meses: [], cats: {}, catM: {}, com: {}, anual: 0, plano: pl.cats, anuais: pl.anuais, base: ms.length, parcial: parcial, itens: itens, medC: medC, baseM: ms.map(function (o) { return o.m; }).reverse(), nFix: fx.filter(function (f) { return f.tipo === 'Saída' && !f.anual; }).length };
     for (var i = 0; i < 12; i++) {
       var q = { fix: 0, ct: 0, vari: 0, ent: 0, guarda: 0 }, jaV = {}, jaC = {}, tem = {}, fl = 0, fat = 0;
       var add = function (cat, v, com, anual) {
@@ -1278,6 +1292,14 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     return { ok: true, msg: 'Salvo.', d: await lfInvest() };
   }
   // ---------- plano do ano ----------
+  // gasto que não se repete: sai da média da previsão (o lançamento continua igual)
+  async function lfPrevFora(op) {
+    var aj = await ajustes(), id = String(op && op.id || ''), l = (Array.isArray(aj.prevFora) ? aj.prevFora : []).filter(function (x) { return x !== id; });
+    if (!id) throw new Error('Gasto não encontrado.');
+    if (op.fora) l.push(id);
+    await gravarAj('prevFora', l);
+    return { ok: true };
+  }
   async function lfPlanoSalvar(op) {
     var aj = await ajustes(), c = cad(aj), ano = Number(op.ano), P = clone(aj.plano || {}), cats = {};
     if (!(ano > 1990 && ano < 2200)) throw new Error('Ano inválido.');
@@ -2338,7 +2360,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       lfFavSalvar: lfFavSalvar, lfFavExcluir: lfFavExcluir, lfFavMover: lfFavMover, lfCxObjetivo: lfCxObjetivo,
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
-      lfInvest: lfInvest, lfInvestSaldo: lfInvestSaldo, lfInvestTirar: lfInvestTirar, lfInvestMeta: lfInvestMeta, lfPlanoSalvar: lfPlanoSalvar, lfPlanoAnual: lfPlanoAnual,
+      lfInvest: lfInvest, lfInvestSaldo: lfInvestSaldo, lfInvestTirar: lfInvestTirar, lfInvestMeta: lfInvestMeta, lfPlanoSalvar: lfPlanoSalvar, lfPrevFora: lfPrevFora, lfPlanoAnual: lfPlanoAnual,
       lfZerarLancamentos: lfZerarLancamentos, lfCadastro: lfCadastro, lfIcone: lfIcone, lfSubCadastro: lfSubCadastro, lfMetaSalvar: lfMetaSalvar,
       lfMetaEcoSalvar: lfMetaEcoSalvar, lfCartaoDias: lfCartaoDias, lfUsarAno: lfUsarAno, lfVoltarAno: lfVoltarAno, lfCriarAno: lfCriarAno,
       lfRegras: lfRegras, lfRegraSalvar: lfRegraSalvar, lfRegraApagar: lfRegraApagar, lfRegraPrevia: lfRegraPrevia, lfRegraAplicar: lfRegraAplicar
@@ -3795,6 +3817,11 @@ function olhosSenha(raiz) {
   .nv-px button.on { background:color-mix(in srgb, var(--destaque) 18%, transparent); color:var(--texto); font-weight:700; }
   .nv-px i { display:block; margin:0 3px; border-radius:2px; }
   .nv-px span { margin-top:4px; } [data-nv-px].btn { white-space:nowrap; flex-shrink:0; } #proxPainel > .card { margin-bottom:12px; } #proxPainel h3 { margin-top:0; }
+  .nv-eq { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:11px 0; border-top:1px solid var(--linha); font-size:14px; color:var(--texto); } .nv-eq b { white-space:nowrap; } .nv-eq > span { min-width:0; overflow-wrap:anywhere; }
+  .rs-big + .nv-eq { margin-top:14px; } .nv-eq small { display:block; margin-top:2px; font-size:12px; font-weight:400; color:var(--texto2); } .nv-eq small em { font-style:normal; font-weight:700; color:var(--texto); }
+  .nv-eq.sub { padding:7px 0 7px 14px; border-top:0; font-size:13px; color:var(--texto2); } .nv-eq.sub b { font-weight:600; } .nv-eq.sub i, .nv-px-leg i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:8px; } .nv-eq.sub small { padding-left:18px; }
+  .nv-eq.fim { margin-top:6px; border-top:2px solid var(--linha); font-weight:700; font-size:15px; } .nv-rep .btn { flex-shrink:0; white-space:nowrap; } .nv-rep.fora > span { opacity:.55; text-decoration:line-through; }
+  .nv-px-leg { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--texto2); } .card > .nv-px-ab { margin:0; padding:0; border-top:0; gap:12px; align-items:center; text-align:left; color:var(--texto); font-size:14px; } .nv-px-ab b { white-space:nowrap; }
   /* investimentos, plano do ano e caixinhas em lista */
   #vInv { max-width:960px; display:grid; gap:12px; } body:not([data-aba="invest"]) #vInv { display:none; } #vInv > * { min-width:0; } #vInv h3 { margin-top:0; display:flex; justify-content:space-between; align-items:center; gap:8px; } #invSim .leg { margin-bottom:10px; }
   #vInv > .msg { margin:0; } #vInv > .msg:not(.ok):not(.erro) { display:none; }
@@ -5473,28 +5500,51 @@ var IMP = (function () {
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') menuAno(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'invBanco') { e.preventDefault(); cliqueInv({ target: $('invOk') }); } });
 
-  function linkProx() { var a = P.ano + 1; return '<button type="button" class="nv-lin" data-nv-ano="' + a + '"><span>Previsão de gastos de ' + a + '</span><b>ver ›</b></button>'; }
-  // previsão de gastos de um ano que ainda não começou
+  function linkProx() { var a = P.ano + 1; return '<button type="button" class="nv-lin" data-nv-ano="' + a + '"><span>Previsão de ' + a + '</span><b>ver ›</b></button>'; }
+  // previsão de um ano que ainda não começou
+  var PX_AB = false;
+  function mesesTxt(l) { l = l.map(function (m) { return MESES_NOME[m].toLowerCase(); }); return l.length > 2 ? l[0] + ' a ' + l[l.length - 1] : l.join(' e '); }
   function cardProx(x, meio) {
     if (!x) return '';
     var tot = soma(x.meses.map(function (m) { return m.tot; })), mx = Math.max.apply(null, x.meses.map(function (m) { return m.tot; }).concat([1])), s = periodo, q = s >= 0 ? x.meses[s] : null;
     var sm = function (k) { return q ? q[k] : soma(x.meses.map(function (m) { return m[k]; })); };
-    if (!(tot > 0.004)) return '<div class="card"><h3>Previsão de gastos de ' + P.ano + '</h3><div class="vazio">Ainda não há fixos, parcelas nem gastos lançados para calcular.</div></div>' + (meio || '');
-    var P3 = [[x.anuais.length ? 'Fixos e contas anuais' : 'Fixos', 'fix', SERIES[6]], ['Cartão já comprado', 'ct', SERIES[3]], ['Gastos do dia a dia (média)', 'vari', SERIES[1]]];
+    var quando = q ? MESES_NOME[s].toLowerCase() + ' de ' + P.ano : String(P.ano), ent = sm('ent'), gd = sm('guarda'), sai = sm('tot'), dif = ent - sai - gd;
+    if (!(tot > 0.004) && !(ent > 0.004)) return '<div class="card"><h3>Previsão de ' + P.ano + '</h3><div class="vazio">Ainda não há fixos, parcelas nem gastos lançados para calcular.</div></div>' + (meio || '');
+    var base = 'do que você gastou em ' + mesesTxt(x.baseM) + (x.parcial ? ' até agora' : '');
+    var P3 = [['Contas fixas', 'fix', SERIES[6], x.anuais.length ? 'seus fixos e as contas do ano' : x.nFix ? 'as que você cadastrou em Fixos' : 'você ainda não cadastrou nenhuma'],
+      ['Cartão', 'ct', SERIES[3], 'compras e parcelas que você já fez'],
+      ['Outros gastos', 'vari', SERIES[1], x.base ? 'estimativa: média ' + base : 'ainda sem meses para estimar']];
     var cats = Object.keys(x.cats).map(function (c) { return { n: c, v: x.cats[c] }; }).filter(function (c) { return c.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
-    var ent = sm('ent'), gd = sm('guarda');
-    return '<div class="card"><h3><span>Previsão de gastos de ' + (q ? MESES_NOME[s].toLowerCase() + ' de ' : '') + P.ano + '</span>' + (q ? '<button type="button" class="btn" data-nv-px="' + s + '">Ver o ano</button>' : '') + '</h3><div class="rs-big">' + R(q ? q.tot : tot) + '</div>' +
-      '<div class="mini">' + (q ? 'no ano: ' + R(tot) : 'em média ' + R(tot / 12) + ' por mês') + '</div>' +
-      '<div class="nv-px">' + x.meses.map(function (m, k) {
+    var lin = function (cl, a, sub, v) { return '<div class="nv-eq ' + cl + '"><span>' + a + (sub ? '<small>' + sub + '</small>' : '') + '</span><b>' + v + '</b></div>'; };
+    var h = '<div class="card"><h3><span>Como deve ficar ' + quando + '</span>' + (q ? '<button type="button" class="btn" data-nv-px="' + s + '">Ver o ano</button>' : '') + '</h3>' +
+      (ent > 0.004 ? '<div class="mini">' + (dif < 0 ? 'Devem faltar' : 'Devem sobrar') + '</div><div class="rs-big' + (dif < 0 ? ' neg' : '') + '">' + R(Math.abs(dif)) + '</div>'
+        : '<div class="mini">Você deve gastar</div><div class="rs-big">' + R(sai) + '</div>') +
+      (ent > 0.004 ? lin('', 'Entra', 'salário e outras entradas fixas ou já lançadas', R(ent)) : '') +
+      lin('', 'Sai', q ? '' : 'em média ' + R(sai / 12) + ' por mês', R(sai)) +
+      P3.map(function (t) { return lin('sub', '<i style="background:' + t[2] + '"></i>' + t[0], t[3], R(sm(t[1]))); }).join('') +
+      (gd > 0.004 ? lin('', 'Guardar ou investir', 'dos seus fixos', R(gd)) : '') +
+      (ent > 0.004 ? lin('fim', dif < 0 ? 'Falta' : 'Sobra', '', R(Math.abs(dif))) : '<div class="mini" style="margin-top:10px">Cadastre o salário em Fixos para ver quanto sobra.</div>') +
+      '</div>';
+    if (x.base && x.itens.length) {
+      var mv = soma(Object.keys(x.medC).map(function (c) { return x.medC[c]; })), nf = x.itens.filter(function (i) { return i.fora; }).length;
+      h += '<div class="card"><button type="button" class="nv-lin nv-px-ab" data-px-ab="1" aria-expanded="' + PX_AB + '"><span>De onde vem a estimativa de ' + R(mv) + ' por mês</span><b>' + (PX_AB ? 'fechar' : 'ver ›') + '</b></button>' +
+        (PX_AB ? '<div class="mini" style="margin-top:10px">É a média ' + base + ', sem contar contas fixas e compras parceladas.</div>' +
+          Object.keys(x.medC).filter(function (c) { return x.medC[c] > 0.004; }).sort(function (a, b) { return x.medC[b] - x.medC[a]; }).map(function (c) { return lin('', icoHtml('Saída', c) + esc(c), '', R(x.medC[c])); }).join('') +
+          '<h3 style="margin:18px 0 4px">Algum destes não vai se repetir?</h3><div class="mini">São os maiores gastos da média. Toque em "Não repete" e ele sai da previsão. O lançamento não muda.</div>' +
+          x.itens.map(function (i) {
+            return '<div class="nv-eq nv-rep' + (i.fora ? ' fora' : '') + '"><span>' + esc(i.n) + '<small>' + (i.d ? +i.d.slice(8, 10) + ' de ' + MESES_NOME[+i.d.slice(5, 7) - 1].toLowerCase() + ' · ' : '') + '<em>' + R(i.v) + '</em></small></span><button type="button" class="btn" data-px-fora="' + esc(i.id) + '" data-v="' + (i.fora ? '' : '1') + '">' + (i.fora ? 'Contar de novo' : 'Não repete') + '</button></div>'; }).join('')
+          : nf ? '<div class="mini" style="margin-top:8px">' + nf + (nf > 1 ? ' gastos ficaram' : ' gasto ficou') + ' de fora porque não se repete' + (nf > 1 ? 'm' : '') + '.</div>' : '') + '</div>';
+    }
+    h += '<div class="card"><h3>Gastos previstos em cada mês</h3><div class="mini">Toque em um mês para ver os detalhes.</div><div class="nv-px">' + x.meses.map(function (m, k) {
         return '<button type="button" data-nv-px="' + k + '" class="' + (k === s ? 'on' : '') + '" aria-label="' + MESES_NOME[k] + ': ' + R(m.tot) + '" title="' + MESES_NOME[k] + ': ' + R(m.tot) + '">' +
           P3.slice().reverse().map(function (t) { return m[t[1]] > 0.004 ? '<i style="height:' + Math.max(2, m[t[1]] / mx * 122).toFixed(0) + 'px;background:' + t[2] + '"></i>' : ''; }).join('') + '<span>' + MESES[k] + '</span></button>'; }).join('') + '</div>' +
-      P3.map(function (t) { return '<div class="rs-cat"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px;background:' + t[2] + '"></i>' + t[0] + '</span><b>' + R(sm(t[1])) + '</b></div>'; }).join('') +
-      (ent > 0.004 ? '<div class="rs-g6det"><span>Entradas fixas ou já lançadas</span><b>' + R(ent) + '</b></div>' : '') +
-      (gd > 0.004 ? '<div class="rs-g6det"><span>Guardar ou investir (fora do gasto)</span><b>' + R(gd) + '</b></div>' : '') +
-      '<div class="mini" style="margin-top:10px">' + (x.base ? 'O dia a dia repete a média ' + (x.parcial ? 'deste mês' : x.base > 1 ? 'dos últimos ' + x.base + ' meses fechados' : 'do último mês fechado') + '. ' : '') +
-      (x.nFix ? 'Os fixos vêm do seu cadastro.' : 'Você ainda não tem fixos de saída cadastrados: com eles a previsão fica mais certa.') + ' Compras parceladas novas mudam a conta.</div></div>' +
-      (meio || '') + (q ? '' : '<div class="card"><h3>Por categoria em ' + P.ano + '</h3>' + cats.map(function (c) {
+      '<div class="leg nv-px-leg">' + P3.map(function (t) { return '<span><i style="background:' + t[2] + '"></i>' + t[0] + '</span>'; }).join('') + '</div></div>';
+    return h + (meio || '') + (q || !cats.length ? '' : '<div class="card"><h3>Gastos por categoria em ' + P.ano + '</h3>' + cats.map(function (c) {
         return '<div class="rs-cat"><span>' + icoHtml('Saída', c.n) + esc(c.n) + '</span><b>' + R(c.v) + ' <span class="mini">' + R(c.v / 12) + '/mês</span></b><div class="barra"><div style="width:' + (c.v / cats[0].v * 100).toFixed(1) + '%;background:' + SERIES[1] + '"></div></div></div>'; }).join('') + '</div>');
+  }
+  function clicarPxFora(b) {
+    var solta = ocupar(b, '…');
+    google.script.run.withSuccessHandler(function () { recarregarPainel(); }).withFailureHandler(function (e) { solta(); toast('Não consegui salvar: ' + (e.message || e)); }).lfPrevFora({ id: b.dataset.pxFora, fora: !!b.dataset.v });
   }
 
   // fatura do cartão do mês (vence no mês) + a próxima
@@ -6008,6 +6058,8 @@ var IMP = (function () {
     if (e.target.closest('[data-nv-inv]')) { setAba('invest'); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-mes]'))) { trocarAno(P.ano + 1, +b.dataset.nvMes); scrollTo(0, 0); return; }
     if ((b = e.target.closest('[data-nv-ano]'))) { trocarAno(b.dataset.nvAno); scrollTo(0, 0); return; }
+    if (e.target.closest('[data-px-ab]')) { PX_AB = !PX_AB; desenharPainel(); return; }
+    if ((b = e.target.closest('[data-px-fora]'))) return clicarPxFora(b);
     if ((b = e.target.closest('[data-nv-px]'))) { mudarPeriodo(periodo === +b.dataset.nvPx ? -1 : +b.dataset.nvPx); return; }
     if (e.target.closest('[data-nv-ff]')) { FAT_AB = true; desenharPainel(); return; }
     if ((b = e.target.closest('[data-nv-fat]'))) { setAba('lancar'); if (editRef) sairEdicao(); var cd = D.tipos['Saída'].cats.filter(function (c) { return /divida|cartao|fatura/.test(semAcento(c)); })[0]; CAT_OK = false;
