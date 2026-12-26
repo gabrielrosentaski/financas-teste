@@ -813,15 +813,20 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function extrasPainel(p, ano, rows) {
     var h = hojeIso(), aj = await ajustes(), cts = await cartoes();
     p.atras = []; p.fixFalta = null; p.antes = [];
+    // fixos que ainda não foram lançados, do mês atual em diante
+    if (ano >= anoDe(h)) {
+      var fxA = lerFixos(aj, ano); p.fixMes = [];
+      for (var k = 0; k < 12; k++) {
+        var fk = ano === anoDe(h) && k < mesDe(h) ? [] : fixosDoMes(fxA, rows, k).falta, ok = { n: fk.length, itens: fk, ent: 0, sai: 0 };
+        fk.forEach(function (f) { ok[f.tipo === 'Entrada' ? 'ent' : 'sai'] += f.valor; });
+        p.fixMes.push(ok);
+      }
+    }
     if (ano > anoDe(h)) { p.futuro = true; p.prox = await previsaoAno(ano, rows, aj, cts); }
     if (anoDe(h) !== ano) return;
     var i = mesDe(h);
     p.atras = (await sel('lancamentos', 'select=*&status=eq.Pendente&data=lt.' + h.slice(0, 7) + '-01&order=data.asc')).filter(function (r) { return r.status === 'Pendente'; }).map(itemL);
-    var fx = lerFixos(aj, ano).lista.filter(function (f) { return i >= f.de && i <= f.ate; }), tem = {};
-    rows.forEach(function (r) { if (mesDe(r.data) === i && r.fixo) tem[r.tipo + r.fixo] = true; });
-    var falta = fx.filter(function (f) { return !tem[f.tipo + f.desc + '@' + f.dia]; });
-    if (falta.length) p.fixFalta = { n: falta.length, itens: falta, ent: 0, sai: 0 };
-    falta.forEach(function (f) { p.fixFalta[f.tipo === 'Entrada' ? 'ent' : 'sai'] += f.valor; });
+    p.fixFalta = p.fixMes[i].n ? p.fixMes[i] : null;
     // fatura do mês: quanto falta pagar de cada cartão. O pagamento com o nome do cartão ("Fatura Nubank") vale para ele;
     // o que não diz o cartão é casado pelo valor. Se não der para saber, o app mostra um botão só com o que falta.
     var cards = {}, solto = 0;
@@ -1424,33 +1429,63 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     });
     return { lista: lista, avisos: avisos };
   }
-  async function lfGerarFixos(mes) {
-    var aj = await ajustes(), ano = await anoUso(), fx = lerFixos(aj, ano), rows = await lancsAno(ano);
-    var idxs = mes >= 0 ? [mes] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-    var res = { 'Entrada': 0, 'Saída': 0, 'Economia': 0, existentes: 0, avisos: fx.avisos.slice() }, novas = [];
-    if (!fx.lista.length && !fixosLista(aj).length) throw new Error('Você ainda não cadastrou nenhum fixo. Toque em "Meus fixos" para cadastrar.');
-    idxs.forEach(function (i) {
-      var diasNoMes = new Date(ano, i + 1, 0).getDate();
-      TIPOS.forEach(function (t) {
-        var itens = fx.lista.filter(function (f) { return f.tipo === t && i >= f.de && i <= f.ate; });
-        if (!itens.length) return;
-        var jaTem = {};
-        rows.forEach(function (r) { if (r.tipo === t && mesDe(r.data) === i && r.fixo) jaTem[r.fixo] = true; });
-        itens.forEach(function (f) {
-          if (jaTem[f.desc + '@' + f.dia]) { res.existentes++; return; }
-          novas.push({ id: novoId(), tipo: t, data: ano + '-' + dois(i + 1) + '-' + dois(Math.min(f.dia, diasNoMes)), valor: f.valor,
-                       categoria: f.cat, subcategoria: f.sub, forma: f.forma, status: 'Pendente', fixo: f.desc + '@' + f.dia });
-          res[t]++;
-        });
-      });
+  // fixos do mês i que ainda não foram lançados, e quantos já foram
+  function fixosDoMes(fx, rows, i) {
+    var tem = {}, o = { falta: [], ja: 0 };
+    rows.forEach(function (r) { if (r.fixo && mesDe(r.data) === i) tem[r.tipo + r.fixo] = true; });
+    fx.lista.forEach(function (f) {
+      if (i < f.de || i > f.ate) return;
+      if (tem[f.tipo + f.desc + '@' + f.dia]) o.ja++; else o.falta.push(f);
     });
+    return o;
+  }
+  // Meses que dá para gerar: do mês atual até o fim do ano que vem, mais o mês (ou o ano) que está aberto na tela
+  async function lfFixosMeses(visto) {
+    var aj = await ajustes(), h = hojeIso(), hA = anoDe(h), hM = mesDe(h), v = visto || {}, out = [], avisos = [];
+    var anos = [hA, hA + 1]; if (v.ano && anos.indexOf(v.ano) < 0) anos.push(v.ano);
+    anos.sort(function (a, b) { return a - b; });
+    for (var k = 0; k < anos.length; k++) {
+      var a = anos[k], fx = lerFixos(aj, a), rows = await lancsAno(a);
+      fx.avisos.forEach(function (t) { if (avisos.indexOf(t) < 0) avisos.push(t); });
+      for (var i = 0; i < 12; i++) {
+        if ((a < hA || (a === hA && i < hM)) && !(a === v.ano && i === v.mes)) continue;
+        var d = fixosDoMes(fx, rows, i);
+        out.push({ ano: a, mes: i, ja: d.ja, falta: d.falta.sort(function (x, y) { return x.dia - y.dia; }) });
+      }
+    }
+    return { temFixos: fixosLista(aj).length > 0, meses: out, avisos: avisos };
+  }
+  // onde: um mês do ano aberto (0 a 11) ou uma lista [{ ano, mes }], que pode passar para o ano que vem
+  async function lfGerarFixos(onde) {
+    var ano = await anoUso(), alvo = Array.isArray(onde) ? onde : [{ ano: ano, mes: onde }];
+    limparCache();   // lê o banco de novo: outro aparelho pode já ter gerado
+    var aj = await ajustes(), res = { 'Entrada': 0, 'Saída': 0, 'Economia': 0 }, ja = 0, avisos = [], novas = [];
+    if (!alvo.length) throw new Error('Escolha pelo menos um mês.');
+    for (var k = 0; k < alvo.length; k++) {
+      var a = alvo[k].ano, i = alvo[k].mes, fx = lerFixos(aj, a), d = fixosDoMes(fx, await lancsAno(a), i), diasNoMes = new Date(a, i + 1, 0).getDate();
+      if (!fx.lista.length && !fixosLista(aj).length) throw new Error('Você ainda não cadastrou nenhum fixo. Toque em "Meus fixos" para cadastrar.');
+      fx.avisos.forEach(function (t) { if (avisos.indexOf(t) < 0) avisos.push(t); });
+      ja += d.ja;
+      d.falta.forEach(function (f) {
+        novas.push({ id: novoId(), tipo: f.tipo, data: a + '-' + dois(i + 1) + '-' + dois(Math.min(f.dia, diasNoMes)), valor: f.valor,
+                     categoria: f.cat, subcategoria: f.sub, forma: f.forma, status: 'Pendente', fixo: f.desc + '@' + f.dia });
+        res[f.tipo]++;
+      });
+    }
     await ins('lancamentos', novas);
     mudou();
-    var total = res['Entrada'] + res['Saída'] + res['Economia'];
-    var msg = 'Criados ' + total + ' lançamentos pendentes (' + res['Entrada'] + ' entradas, ' + res['Saída'] + ' saídas, ' + res['Economia'] + ' economias).';
-    if (res.existentes) msg += ' Já existiam e não foram duplicados: ' + res.existentes + '.';
-    if (res.avisos.length) msg += ' Avisos: ' + res.avisos.join(' ');
-    return { ok: true, msg: msg };
+    var pl = function (n, um, mais) { return n + ' ' + (n === 1 ? um : mais); };
+    var msg = pl(novas.length, 'lançamento pendente criado', 'lançamentos pendentes criados') + ' (' + pl(res['Entrada'], 'entrada', 'entradas') + ', ' + pl(res['Saída'], 'saída', 'saídas') + ', ' + pl(res['Economia'], 'economia', 'economias') + ').';
+    if (ja) msg += ' Já existiam e não foram duplicados: ' + ja + '.';
+    if (avisos.length) msg += ' Avisos: ' + avisos.join(' ');
+    return { ok: true, msg: msg, ids: novas.map(function (n) { return n.id; }) };
+  }
+  // apaga os que acabaram de ser gerados; o que já foi marcado como pago fica
+  async function lfDesfazerFixos(ids) {
+    var n = 0;
+    for (var i = 0; i < ids.length; i += 80) n += (await del('lancamentos', 'status=eq.Pendente&id=in.(' + ids.slice(i, i + 80).join(',') + ')')).length;
+    mudou();
+    return { ok: true, n: n };
   }
   async function fixosListar() { return fixosLista(await ajustes()); }
   async function fixosGravar(lista) {
@@ -2368,7 +2403,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     lerTextoFixos: lerTextoFixos, lerTextoRegras: lerTextoRegras,
     funcoes: {
       lfDados: lfDados, lfPainel: lfPainel, lfSalvar: lfSalvar, lfDesfazer: lfDesfazer, lfListar: lfListar, lfSemana: lfSemana,
-      lfMarcarPago: lfMarcarPago, lfDesfazerPago: lfDesfazerPago, lfRestaurar: lfRestaurar, lfEditar: lfEditar, lfExcluir: lfExcluir, lfGerarFixos: lfGerarFixos,
+      lfMarcarPago: lfMarcarPago, lfDesfazerPago: lfDesfazerPago, lfRestaurar: lfRestaurar, lfEditar: lfEditar, lfExcluir: lfExcluir, lfGerarFixos: lfGerarFixos, lfFixosMeses: lfFixosMeses, lfDesfazerFixos: lfDesfazerFixos,
       lfFavSalvar: lfFavSalvar, lfFavExcluir: lfFavExcluir, lfFavMover: lfFavMover, lfCxObjetivo: lfCxObjetivo,
       lfImportarPrevia: lfImportarPrevia, lfImportar: lfImportar, lfImportacoes: lfImportacoes, lfDesfazerImportacao: lfDesfazerImportacao,
       lfCaixinhasAjustar: lfCaixinhasAjustar, lfCaixinhasZerar: lfCaixinhasZerar, lfContaAjustar: lfContaAjustar,
@@ -2555,7 +2590,8 @@ function olhosSenha(raiz) {
           '<div id="bdMsg"></div><div class="botoes"><button type="button" class="bSec" data-bd="conta">Voltar</button>' +
           '<button type="button" class="bPri" data-bd="importarOk">Trazer agora</button></div>';
     } else if (qual === 'fixos') {
-      h = '<h2>Meus fixos</h2><p>O que se repete todo mês (aluguel, salário, assinaturas…). "Gerar fixos", na tela Lançamentos, cria cada um como Pendente no mês, sem duplicar.</p>' +
+      h = '<h2>Meus fixos</h2><p>O que se repete todo mês (aluguel, salário, assinaturas…). "Gerar fixos" cria cada um como Pendente nos meses que você escolher, sem duplicar.</p>' +
+          '<button type="button" class="btn" data-gf="abrir" style="margin:4px 0 8px">Gerar fixos nos próximos meses</button>' +
           '<div id="bdFxLista"><div class="carregando"><span class="gira"></span>Carregando…</div></div>' +
           '<h3 id="bdFxTit">Novo fixo</h3><div id="bdFxForm"></div><div id="bdMsg"></div>' +
           '<div class="botoes"><button type="button" class="bSec" data-bd="fechar">Fechar</button><button type="button" class="bPri" data-bd="fxSalvar">Salvar fixo</button></div>';
@@ -3804,6 +3840,14 @@ function olhosSenha(raiz) {
   .nv-lin { width:100%; display:flex; justify-content:space-between; margin-top:12px; padding:12px 0 0; border:0; border-top:1px solid var(--linha); background:none; color:var(--texto2); font:inherit; font-size:13px; cursor:pointer; }
   .nv-lin b { color:var(--texto); }
   .nv-fix h3 .btn { font-weight:600; }
+  #gfLista { display:none; margin:0 0 12px; }
+  .gf-ano { display:flex; align-items:center; justify-content:space-between; min-height:36px; margin:12px 0 6px; font-size:14px; color:var(--texto); }
+  .gf-ms { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+  .gf-ms button { min-height:52px; padding:6px 2px; border:1px solid var(--linha); border-radius:12px; background:var(--pagina); color:var(--texto); font:inherit; font-size:14px; cursor:pointer; }
+  .gf-ms small { display:block; margin-top:2px; font-size:11px; color:var(--texto2); }
+  .gf-ms button.on { border-color:var(--destaque); background:color-mix(in srgb, var(--destaque) 26%, var(--pagina)); }
+  .gf-ms button:disabled { opacity:.5; cursor:default; } #gfJanela .bPri:disabled { opacity:.5; cursor:default; }
+  .gf-it { max-height:230px; overflow:auto; } .gf-tot { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:12px; font-size:13px; color:var(--texto2); } .gf-tot b { color:var(--texto); }
   .nv-fix { border-color:color-mix(in srgb, var(--destaque) 55%, var(--linha)); }
   #nvToast { position:fixed; left:12px; right:12px; bottom:calc(100px + env(safe-area-inset-bottom)); max-width:460px; margin:0 auto; z-index:80; display:none; align-items:center; justify-content:space-between; gap:12px;
     background:#f0ecec; color:#1b1722; border-radius:14px; padding:12px 14px 12px 16px; font-size:14px; font-weight:600; box-shadow:0 10px 30px #0009; }
@@ -3960,7 +4004,7 @@ function olhosSenha(raiz) {
         <div class="busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
         <input id="busca" placeholder="Buscar categoria, valor, forma…" autocomplete="off"></div>
         <button type="button" id="lcMais" aria-label="Mais opções" aria-haspopup="true">⋯</button>
-        <div id="lcMenu"><button type="button" class="btn" id="btnFixos">Gerar fixos</button></div>
+        <div id="lcMenu"><button type="button" class="btn" id="btnFixos" data-gf="abrir">Gerar fixos</button></div>
       </div>
       <div class="filtros" id="filtrosL">
         <button type="button" data-f="" class="on">Todos</button>
@@ -3972,6 +4016,7 @@ function olhosSenha(raiz) {
         <button type="button" data-f="Cartão">Cartão</button>
         <button type="button" data-f="Pendente">Pendentes</button>
       </div>
+      <button type="button" class="nv-bt" id="gfLista" data-gf="abrir">Gerar fixos dos próximos meses</button>
       <div class="msg" id="msgL"></div>
       <div id="lista"><div class="carregando">Carregando…</div></div>
       <button type="button" id="lcNovo" aria-label="Novo lançamento">+</button>
@@ -4938,8 +4983,6 @@ var IMP = (function () {
   function carregarLista() {
     var n = ++seqLista;
     if (!LISTA) $('lista').innerHTML = '<div class="carregando"><span class="gira" aria-hidden="true"></span>Carregando…</div>';
-    $('btnFixos').textContent = 'Gerar fixos ' + (periodo < 0 ? 'do ano todo' : 'de ' + MESES[periodo]);
-    delete $('btnFixos').dataset.conf;
     google.script.run
       .withSuccessHandler(function (l) { if (n !== seqLista) return; LISTA = l; desenharLista(); })
       .withFailureHandler(function (e) { if (n === seqLista) $('lista').innerHTML = '<div class="vazio">' + esc(e.message || e) + '</div>'; })
@@ -4959,6 +5002,7 @@ var IMP = (function () {
     var q = semAcento($('busca').value.trim());
     var itens = LISTA.filter(function (x) { return !(x.atr && filtroL !== 'Pendente') && serveLista(x, q); });   // atr = pendente de mês anterior: só na tela Pendentes
     desenharLista.itens = itens;
+    $('gfLista').style.display = filtroL === 'Fixo' ? 'block' : 'none';
     var tot = function (t) { return soma(itens.filter(function (x) { return x.tipo === t; }).map(function (x) { return x.valor; })); };
     var gu = tot('Economia'), rs = soma(itens.filter(ehResg).map(function (x) { return x.valor; }));
     $('resumoL').innerHTML = resumoTiles(itens, gu, rs);
@@ -5154,14 +5198,99 @@ var IMP = (function () {
   }
   function alertaPainel(t, c) { $(c === 'r' ? 'rsPend' : 'gPend').insertAdjacentHTML('afterbegin', '<div class="msg erro">' + esc(t) + '</div>'); }
 
-  function gerarFixos() {
-    var b = $('btnFixos');
-    if (!b.dataset.conf) { b.dataset.conf = '1'; b.textContent = 'Confirmar: gerar ' + (periodo < 0 ? 'do ano todo' : 'de ' + MESES[periodo]) + '?'; b.classList.add('forte'); return; }
-    var solta = ocupar(b, 'Gerando os fixos…');
-    google.script.run
-      .withSuccessHandler(function (r) { solta('Gerar fixos'); b.classList.remove('forte'); delete b.dataset.conf; mostrarL('ok', r.msg); depoisDeMudar(); })
-      .withFailureHandler(function (e) { solta('Gerar fixos'); b.classList.remove('forte'); delete b.dataset.conf; mostrarL('erro', 'Não deu certo: ' + (e.message || e)); })
-      .lfGerarFixos(periodo);
+  // ---------------- gerar fixos: escolhe um ou mais meses, até o fim do ano que vem ----------------
+  var GF = null;
+  function gfCh(m) { return m.ano + '-' + m.mes; }
+  function gfNome(m) { return MESES_NOME[m.mes].toLowerCase() + ' de ' + m.ano; }
+  function gfCaixa(h) { $('bdCaixa').innerHTML = '<div id="gfJanela"><h2>Gerar fixos</h2>' + h + '</div>'; }
+  function gfFechar(rot) { return '<button type="button" class="bSec" data-bd="fechar">' + rot + '</button>'; }
+  // quais: meses já marcados ao abrir [{ ano, mes }]; sem isso, o mês aberto na tela ou o próximo que ainda falta
+  function abrirGerarFixos(quais) {
+    var visto = { ano: P && P.ano, mes: periodo }, eu = GF = { sel: {} };
+    gfCaixa('<div class="carregando"><span class="gira" aria-hidden="true"></span>Carregando…</div>');
+    $('bdFundo').classList.add('ve');
+    google.script.run.withSuccessHandler(function (r) {
+      if (GF !== eu || !$('gfJanela')) return;
+      eu.r = r;
+      var livres = r.meses.filter(function (m) { return m.falta.length; }), hoje = new Date(), atual = hoje.getFullYear() * 12 + hoje.getMonth();
+      var ini = livres.filter(function (m) { return (quais || [visto]).some(function (q) { return q.ano === m.ano && q.mes === m.mes; }) &&
+        (quais || !m.ja || m.ano * 12 + m.mes !== atual); });   // o mês atual já foi gerado e só sobrou algum: sugere o próximo
+      if (!ini.length) ini = livres.filter(function (m) { return m.ano * 12 + m.mes > atual; }).slice(0, 1);
+      ini.forEach(function (m) { eu.sel[gfCh(m)] = true; });
+      gfDesenhar();
+    }).withFailureHandler(function (e) { if (GF === eu && $('gfJanela')) gfCaixa('<p>Não deu certo: ' + esc(e.message || e) + '</p><div class="botoes">' + gfFechar('Fechar') + '</div>'); }).lfFixosMeses(visto);
+  }
+  function gfMarcados() { return GF.r.meses.filter(function (m) { return GF.sel[gfCh(m)]; }); }
+  function gfDesenhar() {
+    var r = GF.r, l = gfMarcados(), itens = [], h = '';
+    if (!r.temFixos && !r.meses.some(function (m) { return m.falta.length || m.ja; }))
+      return gfCaixa('<p>Você ainda não cadastrou nenhum fixo. Cadastre o que se repete todo mês (aluguel, internet, salário…) e volte aqui.</p><div class="botoes">' + gfFechar('Fechar') + '<button type="button" class="bPri" data-bd="fixos">Cadastrar fixos</button></div>');
+    l.forEach(function (m) { itens = itens.concat(m.falta); });
+    h = '<p>Escolha os meses. Cada fixo entra como Pendente, e o que já foi gerado não se repete.</p>';
+    r.meses.map(function (m) { return m.ano; }).filter(function (a, k, t) { return t.indexOf(a) === k; }).forEach(function (a) {
+      var ms = r.meses.filter(function (m) { return m.ano === a; }), livres = ms.filter(function (m) { return m.falta.length; });
+      var todos = livres.length && livres.every(function (m) { return GF.sel[gfCh(m)]; });
+      h += '<div class="gf-ano"><b>' + a + '</b>' + (livres.length > 1 ? '<button type="button" class="btn" data-gf="ano" data-v="' + a + '">' + (todos ? 'Desmarcar todos' : 'Marcar todos') + '</button>' : '') + '</div><div class="gf-ms">' +
+        ms.map(function (m) {
+          var on = !!GF.sel[gfCh(m)], n = m.falta.length;
+          return '<button type="button" data-gf="mes" data-v="' + gfCh(m) + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '"' + (n ? '' : ' disabled') + '><b>' + MESES[m.mes] + '</b><small>' +
+            (n ? (m.ja ? (n === 1 ? 'falta 1' : 'faltam ' + n) : n + (n === 1 ? ' fixo' : ' fixos')) : m.ja ? '✓ gerado' : 'nenhum') + '</small></button>';
+        }).join('') + '</div>';
+    });
+    if (l.length) {
+      var tot = function (t) { return soma(itens.filter(function (f) { return f.tipo === t; }).map(function (f) { return f.valor; })); };
+      if (l.length === 1) h += '<h3>Fixos de ' + gfNome(l[0]) + '</h3><div class="gf-it">' + itens.map(function (f) {
+        return '<div class="rs-cat"><span>' + icoHtml(f.tipo, f.cat) + esc(f.desc) + ' <span class="mini">dia ' + f.dia + '</span></span><b>' + (f.tipo === 'Entrada' ? '+' : '−') + R(f.valor) + '</b></div>'; }).join('') + '</div>';
+      h += '<div class="gf-tot">' + [['Entradas', 'Entrada'], ['Saídas', 'Saída'], ['Economia', 'Economia']].map(function (t) { var v = tot(t[1]); return v ? '<span>' + t[0] + ' <b>' + R(v) + '</b></span>' : ''; }).join('') + '</div>';
+    }
+    if (r.avisos.length) h += '<p style="margin-top:10px">' + esc(r.avisos.join(' ')) + '</p>';
+    var n = itens.length;
+    gfCaixa(h + '<div id="bdMsg" role="status"></div><div class="botoes">' + gfFechar('Fechar') + '<button type="button" class="bPri" data-gf="ok"' + (n ? '' : ' disabled') + '>' +
+      (n ? 'Gerar ' + n + (n === 1 ? ' fixo' : ' fixos') + (l.length === 1 ? ' de ' + MESES_NOME[l[0].mes].toLowerCase() : ' em ' + l.length + ' meses') : 'Escolha um mês') + '</button></div>');
+  }
+  function gfErro(e) { var m = $('gfJanela') && $('bdMsg'); if (m) { m.style.color = 'var(--neg)'; m.textContent = 'Não deu certo: ' + (e.message || e); } }
+  function gfClique(b) {
+    var a = b.dataset.gf, v = b.dataset.v, solta, eu = GF;
+    if (a === 'abrir') { $('lcMenu').classList.remove('on'); return abrirGerarFixos(v ? v.split(',').map(function (x) { x = x.split('-'); return { ano: +x[0], mes: +x[1] }; }) : null); }
+    if (a === 'mes') { GF.sel[v] = !GF.sel[v]; return gfDesenhar(); }
+    if (a === 'ano') {
+      var ms = GF.r.meses.filter(function (m) { return m.ano === +v && m.falta.length; }), liga = !ms.every(function (m) { return GF.sel[gfCh(m)]; });
+      ms.forEach(function (m) { GF.sel[gfCh(m)] = liga; }); return gfDesenhar();
+    }
+    if (a === 'ok') {
+      var l = gfMarcados().map(function (m) { return { ano: m.ano, mes: m.mes }; });
+      solta = ocupar(b, 'Gerando…');
+      google.script.run.withSuccessHandler(function (r) {
+        depoisDeMudar();
+        if (GF !== eu || !$('gfJanela')) return;
+        eu.ids = r.ids;
+        gfCaixa('<p style="color:var(--ok)">Pronto! ' + esc(r.msg) + '</p><p>Quando pagar ou receber cada um, é só marcar em Pendentes.</p><div id="bdMsg" role="status"></div><div class="botoes">' + (r.ids.length ? '<button type="button" class="bSec" data-gf="desfaz">Desfazer</button>' : '') +
+          '<button type="button" class="bPri" data-gf="ver" data-v="' + gfCh(l[0]) + '">Ver ' + gfNome(l[0]) + '</button></div><div class="bdLinks"><button type="button" data-bd="fechar">Fechar</button></div>');
+      }).withFailureHandler(function (e) { solta(); gfErro(e); }).lfGerarFixos(l);
+      return;
+    }
+    if (a === 'desfaz') {
+      solta = ocupar(b, 'Desfazendo…');
+      google.script.run.withSuccessHandler(function () { depoisDeMudar(); if (GF === eu && $('gfJanela')) { $('bdFundo').classList.remove('ve'); toast('Fixos gerados foram apagados'); } })
+        .withFailureHandler(function (e) { solta(); gfErro(e); }).lfDesfazerFixos(eu.ids);
+      return;
+    }
+    if (a === 'ver') {
+      var q = v.split('-'); $('bdFundo').classList.remove('ve');
+      filtroL = ''; [].forEach.call($('filtrosL').children, function (x) { x.classList.toggle('on', !x.dataset.f); });
+      setAba('lista'); if (+q[0] !== P.ano) trocarAno(+q[0], +q[1]); else mudarPeriodo(+q[1]);
+      scrollTo(0, 0);
+    }
+  }
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('[data-gf]'); if (b && !b.disabled) gfClique(b); });
+  // Início num mês (ou ano) que ainda não chegou: quantos fixos falta gerar
+  function cardGerarFixos(i) {
+    var fm = P.fixMes || [], ms = fm.map(function (x, k) { return { k: k, n: x.n }; }).filter(function (x) { return x.n && (i < 0 || x.k === i); });
+    if (!ms.length) return '';
+    var f = i < 0 ? null : fm[i], quando = i < 0 ? P.ano : MESES_NOME[i].toLowerCase() + ' de ' + P.ano;
+    return '<div class="card nv-fix"><h3><span>Fixos de ' + quando + '<br><span class="mini">' + (f ? (f.n === 1 ? 'falta gerar 1' : 'falta gerar ' + f.n) + (f.sai ? ' · a pagar ou guardar ' + R(f.sai) : '') + (f.ent ? ' · a receber ' + R(f.ent) : '')
+      : ms.length === 1 ? 'falta gerar em ' + MESES_NOME[ms[0].k].toLowerCase() : 'falta gerar em ' + ms.length + ' meses') + '</span></span></h3>' +
+      '<button type="button" class="nv-bt" data-gf="abrir" data-v="' + ms.map(function (x) { return P.ano + '-' + x.k; }).join(',') + '">Gerar fixos de ' + quando + '</button></div>';
   }
 
   // ---------------- favoritos ----------------
@@ -5280,7 +5409,7 @@ var IMP = (function () {
         ['Economia','Guardar','<path d="M4 9h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM2 5h20v4H2zM10 13h4"/>'],['Cartão','Cartão','<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>']]
       .map(function (a) { return '<button type="button" data-atalho="' + a[0] + '"><i><svg viewBox="0 0 24 24">' + a[2] + '</svg></i>' + a[1] + '</button>'; }).join('') + '</div>';
     if (P.futuro) {
-      h += cardProx(P.prox, periodo < 0 ? cardPlano(P.prox) : '');
+      h += cardGerarFixos(periodo) + cardProx(P.prox, periodo < 0 ? cardPlano(P.prox) : '');
       var pf = periodo < 0 ? [] : (P.pend || []).filter(function (x) { return x.mes === i; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
       gResumo.itens = pf;
       if (pf.length) h += '<div class="card"><h3>Já lançado em ' + MESES_NOME[i].toLowerCase() + '</h3><div id="rsPend">' + pf.slice(0, 12).map(function (x, k) { return linhaItem(x, 'r' + k, true); }).join('') + (pf.length > 12 ? '<div class="nota">+ ' + (pf.length - 12) + ' na aba Lançamentos.</div>' : '') + '</div></div>';
@@ -5316,7 +5445,7 @@ var IMP = (function () {
         (pv.limite === null ? '—' : limOk ? 'até ' + R(pv.limite) : 'já no negativo') + '</b></div></div>' + linkProx() + '</div>';
     } else if (P.futuro || i > P.mesAtual) {
       h += '<div class="card"><h3>Previsto para ' + MESES_NOME[i] + '</h3><div class="rs-big' + (m.pm < 0 ? ' neg' : '') + '">' + R(m.pm) + '</div>' +
-        '<div class="mini">Saldo contando só o que já está lançado como pendente.</div></div>';
+        '<div class="mini">Saldo contando só o que já está lançado como pendente.</div></div>' + cardGerarFixos(i);
     }
     // 3) pendentes: totais + os 3 próximos
     var pend = (P.pend || []).filter(function (x) { return x.mes === i; }).sort(function (a, b) { return a.data < b.data ? -1 : 1; });
@@ -7135,7 +7264,6 @@ var IMP = (function () {
       desenharLista(); marcarMenu();
     });
     $('busca').addEventListener('input', desenharLista);
-    $('btnFixos').addEventListener('click', gerarFixos);
     $('cancelarEd').addEventListener('click', function () {
       if (favIdx !== null) { sairModoFav(); abrirGerenciador(true); mostrar('ok', ''); $('msg').className = 'msg'; return; }
       sairEdicao(); mostrar('ok', 'Edição cancelada.');
