@@ -2568,7 +2568,7 @@ function olhosSenha(raiz) {
     } else if (qual === 'conta') {
       h = '<h2>Minha conta</h2><p>Conectado como <b>' + esc(s && s.email) + '</b>.</p>' + (BD.padrao() ? '' : '<p>Banco: ' + esc(c.url || '') + '</p>') +
           '<div class="botoes" style="flex-direction:column">' +
-          '<button type="button" class="bSec" data-bd="fixos">Meus fixos (gastos e entradas de todo mês)</button>' +
+          '<button type="button" class="bSec" data-bd="fixos">Meus fixos de todo mês</button>' +
           '<button type="button" class="bSec" data-bd="avisos">🔔 Avisos no celular</button>' +
           '<button type="button" class="bSec" data-bd="novaSenha">Trocar minha senha</button>' +
           '<button type="button" class="bSec" data-bd="importar">Trazer os dados da planilha</button>' +
@@ -2742,7 +2742,7 @@ function olhosSenha(raiz) {
   document.addEventListener('DOMContentLoaded', function () {
     var topo = document.querySelector('.topo');
     var selo = document.createElement('span'); selo.id = 'seloTeste'; selo.textContent = 'TESTE · BANCO';
-    var eng = document.createElement('button'); eng.id = 'engrenagem'; eng.type = 'button'; eng.title = 'Banco de dados'; eng.setAttribute('aria-label', 'Banco de dados'); eng.textContent = '⚙';
+    var eng = document.createElement('button'); eng.id = 'engrenagem'; eng.type = 'button'; eng.title = 'Banco de dados'; eng.setAttribute('aria-label', 'Banco de dados'); eng.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
     topo.appendChild(selo); topo.appendChild(eng);
     topo.parentNode.insertBefore($('fila'), topo.nextSibling);
     eng.onclick = function () { abrir(!BD.conf() ? 'config' : BD.sessao() ? 'conta' : 'login'); };
@@ -3899,7 +3899,6 @@ function olhosSenha(raiz) {
     input[type=date], input[type=month] { padding-left:8px; padding-right:8px; letter-spacing:-.02em; white-space:nowrap; overflow:hidden; }
     input::-webkit-date-and-time-value { white-space:nowrap; text-align:center; margin:0; }
     #form .linha2 { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); } #form .linha2 .pilulas.seg button { font-size:13px; padding:8px 0; letter-spacing:-.01em; }
-    #salvar { box-shadow:0 0 0 10px var(--cartao), 0 22px 0 10px var(--cartao); position:sticky; bottom:calc(76px + env(safe-area-inset-bottom)); z-index:6; }
     body[data-aba="lancar"] #barraInf .bi-centro i { width:26px; height:26px; margin-top:0; box-shadow:none; border:0; } body[data-aba="lancar"] #barraInf .bi-centro i svg { width:16px; height:16px; }
   }
   @media (min-width:900px) {
@@ -4025,7 +4024,7 @@ function olhosSenha(raiz) {
     <!-- ===================== IMPORTAR EXTRATO ===================== -->
     <div id="vImportar">
       <div class="card">
-        <h3>Importar extrato</h3>
+        <h3>Arquivo do banco</h3>
         <p class="mini">No app ou site do banco, exporte a <b>fatura do cartão</b> ou o <b>extrato da conta</b> em <b>CSV</b> ou <b>OFX</b> (o PDF também funciona, mas confira com mais atenção). Cada transação vai para o mês certo e nada entra duas vezes.</p>
         <label class="imp-arq" for="impArq"><span id="impArqTxt">📄 Escolher arquivo (CSV, OFX ou PDF)</span>
           <input type="file" id="impArq" accept=".csv,.ofx,.qfx,.txt,.pdf,text/csv,application/pdf,application/x-ofx"></label>
@@ -4124,7 +4123,7 @@ function olhosSenha(raiz) {
 
   <!-- ===================== FORMULÁRIO ===================== -->
   <div class="lado card">
-    <div class="cabF"><h2 id="tForm">Novo lançamento</h2><button type="button" class="link" id="abrirFav">Meus favoritos ›</button></div>
+    <div class="cabF"><h2 id="tForm">Novo lançamento</h2><span class="rot" id="rotFavs">Favoritos</span><button type="button" class="link" id="abrirFav">Meus favoritos ›</button></div>
     <div id="favGer" style="display:none">
       <div id="favLista"></div>
       <p class="mini" style="margin:10px 0">Com valor fixo, um toque já deixa pronto para salvar. Sem valor, o app preenche tudo e põe o cursor no valor.</p>
@@ -4198,7 +4197,7 @@ function olhosSenha(raiz) {
         <input id="favNome" maxlength="30" placeholder="Ex.: Mercado, Gasolina">
         <label class="ck"><input type="checkbox" id="favValor"> Guardar o valor também (valor fixo)</label>
       </div>
-      <button id="salvar" type="submit">Salvar</button>
+      <div class="barraSalvar"><button id="salvar" type="submit">Salvar</button></div>
       <button id="cancelarEd" type="button">Cancelar edição</button>
       <button id="excluirEd" type="button">Excluir este lançamento</button>
       <div class="envio" id="envio" role="status" aria-live="polite"></div>
@@ -4507,8 +4506,8 @@ var IMP = (function () {
   }
   var brl = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
   var brlC = new Intl.NumberFormat('pt-BR', { notation:'compact', maximumFractionDigits:1 });
-  function R(n) { return OCULTO ? MASCARA : brl.format(n || 0); }
-  function RC(n) { return OCULTO ? MASCARA : 'R$ ' + brlC.format(n || 0); }
+  function R(n) { return OCULTO ? MASCARA : brl.format(n || 0).replace('-', '−'); }
+  function RC(n) { return OCULTO ? MASCARA : (n < 0 ? '−' : '') + 'R$ ' + brlC.format(Math.abs(n || 0)); }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]; }); }
   // Deixa o botão "trabalhando" (rodinha + texto, sem aceitar outro clique). Devolve a função que solta o botão.
   function ocupar(b, txt) {
@@ -4588,8 +4587,11 @@ var IMP = (function () {
       b.classList.toggle('on', b.dataset.a === a && (a !== 'lista' || b.dataset.f === filtroL || (b.dataset.f === '' && filtroL !== 'Pendente')));
     });
     alvo = document.querySelector('#abas button.on');
-    $('tituloSec').textContent = alvo ? alvo.textContent : 'Controle Financeiro';
+    $('tituloSec').textContent = a === 'lancar' ? $('tForm').textContent : alvo ? alvo.textContent : 'Controle Financeiro';
+    var fl = document.querySelector('#filtrosL button.on'), cx = $('filtrosL');   // o filtro ligado sempre à vista
+    if (a === 'lista' && fl) cx.scrollLeft = fl.offsetLeft - cx.offsetLeft - (cx.clientWidth - fl.offsetWidth) / 2;
   }
+  function tituloForm(t) { $('tForm').textContent = t; marcarMenu(); }
 
   // ---------------- período ----------------
   function valorPer(m) { return periodo < 0 ? soma(m) : m[periodo]; }
@@ -4740,7 +4742,7 @@ var IMP = (function () {
     if (!itens.length) { $('gMaiores').innerHTML = '<div class="vazio">Nenhum gasto no período.</div>'; return; }
     var W = largura('gMaiores'), lh = 28, L = Math.min(160, W * 0.38), Rr = 96, H = itens.length * lh, max = itens[0].v, svg = '';
     itens.forEach(function (it, i) {
-      var y = i * lh + 5, w = Math.max(2, (W - L - Rr) * it.v / max), maxc = Math.floor((L - 10) / 6.2), nome = it.n.length > maxc ? it.n.slice(0, maxc - 1) + '…' : it.n;
+      var y = i * lh + 5, w = Math.max(2, (W - L - Rr) * it.v / max), maxc = Math.floor((L - 10) / 6.8), nome = it.n.length > maxc ? it.n.slice(0, maxc - 1) + '…' : it.n;
       svg += '<text x="' + (L - 8) + '" y="' + (y + 13) + '" text-anchor="end" font-size="12" fill="' + C.texto2 + '">' + esc(nome) + '</text>' +
              '<path d="' + barraH(L, y, w, 18) + '" fill="' + SERIES[0] + '"/>' +
              '<text x="' + (L + w + 6) + '" y="' + (y + 13) + '" font-size="12" fill="' + C.texto + '">' + R(it.v) + '</text>' +
@@ -4797,7 +4799,7 @@ var IMP = (function () {
     var es = escala(Math.max(mx - mn, 1)), lo = mn < 0 ? -es.passo * Math.ceil(-mn / es.passo) : 0, hi = lo + es.max;
     while (hi < mx) hi += es.passo;
     var y = function (v) { return T + (H - T - B) * (1 - (v - lo) / (hi - lo)); };
-    var x = function (i) { return L + 8 + (W - L - 16) * i / 11; };
+    var x = function (i) { return L + 8 + (W - L - 20) * i / 11; };
     var svg = '';
     for (var v = lo; v <= hi + 1e-9; v += es.passo) {
       svg += '<line x1="' + L + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="' + (Math.abs(v) < 1e-9 ? C.zero : C.linha) + '"/>' +
@@ -4952,8 +4954,9 @@ var IMP = (function () {
     if ((aba === 'tarefas' || aba === 'compras') && window.TC) return TC.subtitulo();
     if (aba === 'semana' && window.SEM) return SEM.subtitulo();
     if (aba === 'invest') { $('subtitulo').textContent = 'Quanto você tem e quanto rendeu'; return; }
-    $('subtitulo').textContent = aba === 'importar' ? 'Importar extrato  ·  Ano ' + P.ano : aba === 'caixinhas' ? 'Saldo de cada caixinha  ·  Ano ' + P.ano : aba === 'cadastros' ? 'Cadastros  ·  Ano ' + (D ? D.ano : P.ano) :
-      (aba === 'lista' ? 'Lançamentos: ' : 'Período: ') + nome + '  ·  Ano ' + P.ano;
+    var fixo = { importar: 'Fatura do cartão ou extrato da conta', caixinhas: 'Saldo de cada caixinha', cadastros: 'Categorias, metas, cartões e regras' }[aba];
+    if (aba === 'lancar' && innerWidth < 1320) fixo = 'Gasto, entrada, economia ou cartão';
+    $('subtitulo').textContent = fixo || (periodo < 0 ? 'Ano todo de ' : nome + ' de ') + P.ano;
   }
 
   // ---------------- lista de lançamentos ----------------
@@ -5339,7 +5342,7 @@ var IMP = (function () {
     $('favGer').style.display = sim ? 'block' : 'none';
     $('form').style.display = sim ? 'none' : 'block';
     $('abrirFav').style.display = sim ? 'none' : '';
-    $('tForm').textContent = sim ? 'Meus favoritos' : (editRef ? 'Editar lançamento' : 'Novo lançamento');
+    tituloForm(sim ? 'Meus favoritos' : (editRef ? 'Editar lançamento' : 'Novo lançamento'));
   }
   // modo favorito: o formulário edita o favorito em vez de lançar
   function iniciarModoFav(i) {
@@ -5347,7 +5350,7 @@ var IMP = (function () {
     favIdx = i;
     abrirGerenciador(false);
     if (i >= 0) preencherFav(favs()[i]); else { $('valor').value = ''; setSub(''); $('descricao').value = ''; }
-    $('tForm').textContent = i >= 0 ? 'Editar favorito' : 'Novo favorito';
+    tituloForm(i >= 0 ? 'Editar favorito' : 'Novo favorito');
     $('salvar').textContent = 'Salvar favorito';
     $('cancelarEd').textContent = 'Cancelar'; $('cancelarEd').style.display = 'block';
     $('favCk').checked = true; $('boxFavCk').style.display = 'none'; $('boxFavNome').style.display = 'block';
@@ -5367,7 +5370,7 @@ var IMP = (function () {
     $('favCk').checked = false; $('boxFavCk').style.display = ''; $('boxFavNome').style.display = 'none';
     $('valor').placeholder = '0,00'; $('valor').required = true; $('valor').value = '';
     $('data').parentNode.style.visibility = ''; setSub(''); $('descricao').value = '';
-    $('tForm').textContent = 'Novo lançamento';
+    tituloForm('Novo lançamento');
     document.querySelector('.lado').classList.remove('editando');
     atualizarBoxGasto();
   }
@@ -5505,10 +5508,10 @@ var IMP = (function () {
     }).withFailureHandler(function (e) { if (n === seqInv && !IV.d) el.innerHTML = '<div class="carregando">' + esc(e.message || e) + '</div>'; }).lfInvest();
   }
   function linhasInv(A, B, rot, dica) {   // A = tracejada (o que você colocou), B = cheia (saldo)
-    var W = 320, H = 130, n = B.length, mx = Math.max.apply(null, A.concat(B, [1])) * 1.06, mn = Math.min.apply(null, A.concat(B, [0]));
+    var W = Math.max(280, ($('vInv').clientWidth || 356) - 38), H = W > 500 ? 200 : 130, n = B.length, mx = Math.max.apply(null, A.concat(B, [1])) * 1.06, mn = Math.min.apply(null, A.concat(B, [0]));
     var x = function (i) { return 4 + (W - 8) * (n > 1 ? i / (n - 1) : 0.5); }, y = function (v) { return H - 18 - (H - 26) * (v - mn) / (mx - mn); };
     var d = function (L) { return L.map(function (v, i) { return (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1); }).join(''); }, w = (W - 8) / Math.max(1, n - 1);
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="margin:10px 0 4px;display:block;max-height:240px"><path d="' + d(B) + 'L' + x(n - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="' + SERIES[2] + '" opacity=".16"/>' +
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="margin:10px 0 4px;display:block"><path d="' + d(B) + 'L' + x(n - 1) + ',' + y(0) + 'L' + x(0) + ',' + y(0) + 'Z" fill="' + SERIES[2] + '" opacity=".16"/>' +
       '<path d="' + d(B) + '" fill="none" stroke="' + SERIES[2] + '" stroke-width="2.4"/><path d="' + d(A) + '" fill="none" stroke="' + C.mudo + '" stroke-width="2" stroke-dasharray="5 4"/>' +
       rot.map(function (r) { return '<text x="' + x(r[0]) + '" y="' + (H - 3) + '" font-size="10" fill="' + C.mudo + '" text-anchor="' + (r[0] === 0 ? 'start' : r[0] === n - 1 ? 'end' : 'middle') + '">' + r[1] + '</text>'; }).join('') +
       B.map(function (v, i) { return '<rect x="' + (x(i) - w / 2) + '" y="0" width="' + w + '" height="' + H + '" fill="transparent" data-tip="' + esc('<b>' + dica(i) + '</b>' + linhaTip(SERIES[2], 'Saldo', v) + linhaTip(C.mudo, 'Você colocou', A[i])) + '"/>'; }).join('') + '</svg>';
@@ -5830,7 +5833,7 @@ var IMP = (function () {
     }
   }
   function gPrevFig(pv) {
-    var W = largura('gPrevFig'), H = 160, L = 52, T = 8, B = 20, n = pv.diasMes, ser = pv.serie;
+    var W = largura('gPrevFig'), H = 160, L = 58, T = 8, B = 20, n = pv.diasMes, ser = pv.serie;
     var mn = Math.min(0, Math.min.apply(null, ser)), mx = Math.max(0, Math.max.apply(null, ser));
     var es = escala(Math.max(mx - mn, 1)), lo = mn < 0 ? -es.passo * Math.ceil(-mn / es.passo) : 0, hi = lo + es.max;
     while (hi < mx) hi += es.passo;
@@ -6077,7 +6080,7 @@ var IMP = (function () {
       if (x.forma) $('forma').value = x.forma;
       if (x.status) $('status').value = x.status;
     }
-    $('tForm').textContent = 'Editar lançamento';
+    tituloForm('Editar lançamento');
     $('salvar').textContent = 'Salvar alteração';
     $('cancelarEd').style.display = 'block';
     document.querySelector('.lado').classList.add('editando');
@@ -6088,7 +6091,7 @@ var IMP = (function () {
   }
   function sairEdicao() {
     editRef = null; faturaMexida = false;
-    $('tForm').textContent = 'Novo lançamento';
+    tituloForm('Novo lançamento');
     $('salvar').textContent = 'Salvar';
     $('cancelarEd').style.display = 'none';
     document.querySelector('.lado').classList.remove('editando');
@@ -6288,10 +6291,24 @@ var IMP = (function () {
   }
   function mostrar(t, html) { var m = $('msg'); m.className = 'msg ' + t; m.innerHTML = html; }
   var HIST_ULT = null;
+  // "Cartão · Seguro (Transporte / IPVA) · R$ 134,12 · NuBank" -> nome, detalhe e valor em lugares fixos
+  function partesHist(t) {
+    var p = String(t).split(' · '), k = -1;
+    p.forEach(function (x, i) { if (k < 0 && /^[−-]?R\$/.test(x)) k = i; });
+    if (p.length < 3 || k < 1) return { tipo: '', nome: String(t), det: '', valor: '' };
+    var tipo = p[0], valor = p[k], resto = p.filter(function (x, i) { return i && i !== k; }), nome = resto.shift() || tipo, det = [tipo];
+    var c = tipo === 'Cartão' && /^(.*?) \((.+)\)$/.exec(nome);
+    if (c) { if (c[2] === c[1] || c[2].indexOf(c[1] + ' / ') === 0) nome = c[2]; else { nome = c[1]; det.push(c[2]); } }
+    return { tipo: tipo, nome: nome, det: det.concat(resto).join(' · '), valor: valor };
+  }
   function desenharHist(h) {
     HIST_ULT = h;
-    $('hist').innerHTML = (!h || !h.length) ? '<div style="color:var(--mudo)">Nada lançado por aqui ainda.</div>' :
-      h.slice(0, 8).map(function (r) { return '<div><span>' + esc(semValores(r.texto)) + '</span><button type="button" data-id="' + esc(r.id) + '">desfazer</button></div>'; }).join('');
+    $('hist').innerHTML = (!h || !h.length) ? '<p class="mini">Nada lançado por aqui ainda.</p>' :
+      h.slice(0, 8).map(function (r) {
+        var x = partesHist(semValores(r.texto));
+        return '<div class="hi"><span class="hi-t"><b>' + esc(x.nome) + '</b>' + (x.det ? '<small>' + esc(x.det) + '</small>' : '') + '</span>' +
+          '<span class="hi-v"><b' + (COR_TIPO[x.tipo] && x.tipo !== 'Saída' ? ' style="color:' + COR_TIPO[x.tipo] + '"' : '') + '>' + esc(x.valor) + '</b><button type="button" data-id="' + esc(r.id) + '">desfazer</button></span></div>';
+      }).join('');
   }
   function desfazer(id, b) {
     var solta = ocupar(b, 'desfazendo…');
@@ -6791,6 +6808,7 @@ var IMP = (function () {
           '<div class="a"><button type="button" class="btn perigo" data-ac="delOk" data-l="' + esc(l) + '" data-n="' + esc(n) + '">Excluir "' + esc(n) + '"</button>' +
           '<button type="button" class="btn" data-ac="cancelar">Cancelar</button></div></div>';
       if (aberta) h += prot ? '<div class="cad-subs mini">No resgate, a subcategoria é o nome da caixinha. Ela muda junto com as categorias de Economia.</div>' : subsCad(l, n, fixas);
+      h += '</div>';
     });
     if (!nomes.length) h += '<div class="mini" style="padding:6px 0">Nada cadastrado.</div>';
     var cheia = nomes.length >= lim;
@@ -8790,7 +8808,7 @@ var SEM = (function () {
         var tt = d.sai + d.ct, alt = tt / mx * 100, dd = dt(d.iso);
         var cls = (d.iso === hj ? ' hj' : '') + (d.iso > hj ? ' fut' : '') + (S.diaSel === d.iso ? ' on' : '') + (k === top ? ' top' : '');
         return '<button type="button" class="sm-dia' + cls + '" data-sm-dia="' + d.iso + '" aria-label="' + DIAS_LONGO[dd.getDay()] + ' ' + dd.getDate() + ': gastou ' + R(tt) + '">' +
-          '<span class="v">' + (tt > 0.004 ? RC(tt) : '') + '</span>' +
+          '<span class="v">' + (tt > 0.004 ? (tt < 1000 ? R(tt) : RC(tt)).replace(/^R\$\s?/, '') : '') + '</span>' +
           '<span class="col" style="height:' + Math.max(2, alt * 0.78).toFixed(1) + '%">' +
             (d.sai > 0 ? '<i style="height:' + (d.sai / (tt || 1) * 100).toFixed(1) + '%;background:var(--sai)"></i>' : '') +
             (d.ct > 0 ? '<i style="height:' + (d.ct / (tt || 1) * 100).toFixed(1) + '%;background:var(--ct)"></i>' : '') + '</span>' +
@@ -8945,5 +8963,115 @@ var SEM = (function () {
   return { aba: aba, cardInicio: cardInicio, sujo: sujo, desenhar: desenhar, subtitulo: subtitulo, _int: { contas: contas, segundaDe: segundaDe, txtSemana: txtSemana } };
 })();
 </script>
+<style id="layout-padrao">
+  /* ===== padrão único do app: vale por cima dos estilos de cima ===== */
+  html { color-scheme:dark; }
+  .principal, #bdCaixa, #tcCaixa { --cor:var(--destaque); }
+
+  /* caixas de marcar iguais em todas as telas */
+  html body input[type=checkbox] { -webkit-appearance:none !important; appearance:none !important; flex:0 0 22px; width:22px !important; height:22px !important; min-height:0; margin:0; padding:0;
+    border:1.5px solid color-mix(in srgb, var(--mudo) 70%, transparent); border-radius:7px; background:var(--pagina) center / 16px no-repeat; cursor:pointer; vertical-align:middle; }
+  html body input[type=checkbox]:checked { border-color:var(--cor); background-color:var(--cor);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+  #bdCaixa input[type=checkbox] { margin-right:10px; }
+  .ck { gap:10px; min-height:32px; }
+
+  /* listas de escolher com a setinha */
+  select { padding-right:34px; text-overflow:ellipsis; background-repeat:no-repeat; background-position:right 11px center; background-size:14px;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238d8594' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); }
+  .graficos h3 select, .cad-ano select, .imp-ed select { padding-right:30px; background-position:right 9px center; }
+
+  /* botão Salvar: ocupa o próprio espaço, então nunca cobre a mensagem nem a lista de baixo */
+  .barraSalvar { margin-top:16px; }
+  .barraSalvar #salvar { margin-top:0; }
+  @media (max-width:899px) {
+    .barraSalvar { position:sticky; bottom:calc(63px + env(safe-area-inset-bottom)); z-index:6; margin:6px 0 0; padding:12px 0; background:linear-gradient(to top, var(--cartao) 80%, transparent); }
+    .barraSalvar #salvar { box-shadow:none; }
+  }
+  #form .msg, #form .envio > div { margin-top:4px; }
+
+  /* últimos lançamentos: nome e detalhe à esquerda, valor e desfazer à direita */
+  .hist .hi { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:10px 0; font-size:14px; }
+  .hi-t { min-width:0; } .hi-t b { display:block; font-weight:500; overflow-wrap:anywhere; }
+  .hi-t small { display:block; margin-top:2px; font-size:11.5px; color:var(--mudo); }
+  .hi-v { flex:0 0 auto; text-align:right; } .hi-v b { display:block; white-space:nowrap; }
+  .hist button { padding:4px 0 2px 12px; }
+
+  /* título do formulário não repete o do topo no celular */
+  #rotFavs { display:none; }
+  @media (max-width:1319px) { #tForm { display:none; } #rotFavs { display:block; } }
+  .cabF { margin-bottom:10px; min-height:32px; } .lado h2 { margin:0; }
+
+  /* títulos dos cartões: mesmo tamanho e mesmo espaço em todas as telas */
+  .card h3, .graficos h3, #vResumo h3, #vCx h3, #vCad h3, #vImportar h3, #vSem h3, #vInv h3 { font-size:15px; font-weight:650; letter-spacing:-.01em; margin:0 0 12px; }
+  #vCad .card h3:has(+ p), #vImportar .card h3:has(+ p) { margin-bottom:6px; }
+  .card h3 > .mini { flex:0 0 auto; white-space:nowrap; text-align:right; } .card h3 > span:first-child { min-width:0; }
+  #vCad .card h3 { flex-wrap:wrap; gap:2px 8px; }
+  .kpi .v { font-size:clamp(14px, 13cqi, 25px); }
+  .rs-cat > span:first-child { white-space:normal; } .rs-cat .vs { display:inline-block; white-space:nowrap; }
+  .imp-ed select, .imp-ed input { min-width:0; max-width:100%; }
+  .graficos, .kpis, .faixa { gap:12px; } .kpis, .faixa { margin-bottom:12px; }
+
+  /* último item da lista sem risco sobrando embaixo */
+  .item:last-child, .lc-w:last-child, .hist .hi:last-child, .imp-it:last-child, .favlin:last-child, .cxm:last-child { border-bottom:0; }
+  .cad-it:first-child { border-top:0; }
+
+  /* Pendentes: botão embaixo do valor, como em Lançamentos */
+  .item:has(> .acoes > :only-child) { grid-template-rows:auto auto; gap:4px 12px; }
+  .item:has(> .acoes > :only-child) > :nth-child(-n+2) { grid-row:1 / span 2; align-self:center; }
+  .item:has(> .acoes > :only-child) > .r { grid-column:3; grid-row:1; align-self:end; }
+  .item:has(> .acoes > :only-child) > .acoes { grid-column:3; grid-row:2; margin:0; align-self:start; }
+  .item .t { white-space:normal; overflow-wrap:anywhere; } .item .prazo { white-space:nowrap; }
+
+  /* etiquetas de campo dentro de linhas de botões não empurram a linha */
+  .tc-opd, .cm-preco { margin-top:0; margin-bottom:0; }
+  .cm-resumo > div:only-child { grid-column:1 / -1; }
+  .lc-dia.pend { flex-wrap:wrap; gap:2px 10px; }
+  .sm-dia .d { white-space:nowrap; font-size:10.5px; letter-spacing:-.02em; }
+  .cad-lin .ico-btn { margin-right:4px; }
+  .eco-add select, .rg-form select { padding-right:30px; }
+  .mt-pe { flex-wrap:wrap; gap:0 8px; } .mt-pe > * { white-space:nowrap; }
+  .td-p > .td-pm { flex:0 0 34px; } .td-rap { padding-top:8px; }
+  #excluirEd { margin-bottom:12px; }
+  #bdFundo { padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+  #vCad .cad-lin .a .btn, #vCad .cad-add .btn, #vCad .cad-ed .btn, #vCad .cad-dias .btn, #vCad .eco-add .btn, #vCad .meta-alerta .btn { min-height:36px; }
+  #vCad .cad-dias .btn { min-height:42px; }
+
+  /* ícones do topo */
+  #btnOlho, #engrenagem, #btnTema { width:40px; height:40px; padding:0; flex:0 0 auto; }
+  #engrenagem svg { width:20px; height:20px; display:block; margin:auto; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+  @media (max-width:899px) {
+    /* o topo tem a mesma altura em todas as telas, e a folga do fim é uma só */
+    .topo h1, .ola-topo b { font-size:22px; line-height:1.2; }
+    .topo .per, .ola-topo span { font-size:12.5px; line-height:1.4; margin-top:2px; }
+    body { padding-bottom:0; } .grade { padding-bottom:28px; }
+    .kpi { padding:16px 14px 10px; }
+    .meta-alerta > span:first-child { flex:1 0 100%; }
+    .favlin { grid-template-columns:30px minmax(0,1fr); } .favlin .a { grid-column:2; justify-content:flex-start; } .favlin .a button { min-height:32px; padding:4px 12px; }
+    /* caixinhas: botões alinhados em duas colunas */
+    #vCx .cx-topo > div { width:100%; }
+    #vCx .cx-acoes:not(:has(> .link)) { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    #vCx .cx-acoes:not(:has(> .link)) > .btn { min-height:40px; } #vCx .cx-acoes:not(:has(> .link)) > .btn:last-child:nth-child(odd) { grid-column:1 / -1; }
+  }
+  @media (max-width:480px) {
+    /* compras: nome na primeira linha, quantidade e preço na de baixo */
+    .cm-it { flex-wrap:wrap; padding:6px 0; } .cm-it .tc-tx { flex:1 1 calc(100% - 52px); }
+    .cm-it .cm-q { margin-left:48px; } .cm-it .cm-preco { margin-left:auto; }
+  }
+  @media (max-width:380px) {
+    #form .linha2 .pilulas.seg button { font-size:12px; letter-spacing:-.03em; } .kpi .sub { flex-wrap:wrap; gap:0 6px; }
+    .periodos { gap:6px; } .periodos .perQual, .periodos .perAno, .periodos .perMes { font-size:14px; padding-left:11px; padding-right:10px; gap:4px; }
+    #vCad .cad-lin .a { gap:4px; } #vCad .cad-lin .a .btn { padding:6px 8px; font-size:11.5px; }
+  }
+  /* tema claro: avisos e botões de perigo também claros */
+  html[data-tema="claro"] .msg.ok { background:#e2f4e8; color:#14532d; }
+  html[data-tema="claro"] .msg.erro, html[data-tema="claro"] .envio > div.falhou, html[data-tema="claro"] .cad-conf, html[data-tema="claro"] .btn.perigo { background:#fbe6e6; color:#8f2222; }
+  html[data-tema="claro"] .btn.perigo { border-color:#e7b9b9; }
+  html[data-tema="claro"] .envio > div:not(.falhou) { background:#e6ecf9; color:#27406f; }
+  html[data-tema="claro"] .cx-aviso, html[data-tema="claro"] #fila { background:#fdf3d9; color:#6b4a00; border-color:#e8d39a; }
+  html[data-tema="claro"] .pos { color:#118a5a !important; }
+  html[data-tema="claro"] #cxModo button.on { background:#dff3ea; color:#14532d; }
+</style>
 </body>
 </html>
