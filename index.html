@@ -1010,6 +1010,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       return v;
     }
     // investimento não é gasto: fica fora dos gastos por categoria (aparece no card Investido)
+    p.cads = [c['Saída'].slice(), c['Entrada'].slice()];   // com que lista de categorias o painel foi montado (ver conferirCats)
     p.catS = c['Saída'].filter(function (k) { return !ehInvest('Saída', k); }).map(function (k) { return { cat: k, m: MESES.map(function (_, i) { return gastoCat(k, i, false); }) }; });
     p.catE = c['Entrada'].filter(function (k) { return k !== RESG; }).map(function (k) {
       return { cat: k, m: porMes.map(function (lst) {
@@ -4740,22 +4741,24 @@ var IMP = (function () {
     $('gMensal').innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%">' + svg + '</svg>' + legenda(ser.map(function (s) { return [s[0], s[2]]; }));
   }
 
-  // Cor fixa por categoria: as 7 maiores do ANO ganham cor (não muda ao trocar o período); o resto vira "Outras"
+  // Cor fixa por categoria, da maior para a menor do ANO (não muda ao trocar o período). Toda categoria aparece com o nome dela:
+  // as 8 primeiras usam a paleta principal, as seguintes os tons extras (e depois disso as cores se repetem; o nome está sempre ao lado)
+  var SERIES_MAIS = ['#8a6d3b','#2bb3b1','#b05fc4','#8fae2f','#7c93b2','#e39a7b','#5a5fd0','#b8476b','#4f8a6b','#d9b84a','#a08aa8','#6fb7e8'];
+  var CORES_CAT = SERIES.concat(SERIES_MAIS);
   function coresFixas(lista) {
     var ord = lista.map(function (c) { return { cat:c.cat, t:soma(c.m) }; }).filter(function (c) { return c.t > 0; })
       .sort(function (a, b) { return b.t - a.t; });
-    var mapa = {}; ord.forEach(function (c, i) { mapa[c.cat] = i < 7 ? SERIES[i] : null; });
+    var mapa = {}; ord.forEach(function (c, i) { mapa[c.cat] = CORES_CAT[i % CORES_CAT.length]; });
     return mapa;
   }
   var catVer = 'Saída';
   function gDonut(el, lista, tIco) {
-    var cores = coresFixas(lista), itens = [], outras = 0;
+    var cores = coresFixas(lista), itens = [], semV = [];
     lista.forEach(function (c) {
-      var v = valorPer(c.m); if (v <= 0) return;
-      if (cores[c.cat]) itens.push({ n:c.cat, v:v, cor:cores[c.cat] }); else outras += v;
+      var v = valorPer(c.m); if (!(v > 0.004)) { semV.push(c.cat); return; }
+      itens.push({ n:c.cat, v:v, cor:cores[c.cat] || C.outras });
     });
     itens.sort(function (a, b) { return b.v - a.v; });
-    if (outras > 0) itens.push({ n:'Outras categorias', v:outras, cor:C.outras });
     var tot = soma(itens.map(function (i) { return i.v; }));
     if (!tot) { el.innerHTML = '<div class="vazio">Nada no período.</div>'; return; }
     var cx = 70, cy = 70, r = 62, ri = 40, a0 = -Math.PI / 2, svg = '';
@@ -4776,7 +4779,8 @@ var IMP = (function () {
     el.innerHTML = '<div class="donut"><svg viewBox="0 0 140 140" width="140" height="140">' + svg + '</svg><ul>' +
       itens.map(function (it) {
         return '<li><i style="background:' + it.cor + '"></i><span title="' + esc(it.n) + '">' + (tIco ? icoHtml(tIco, it.n) : '') + esc(it.n) + '</span><span>' + R(it.v) + '</span><span>' + Math.round(it.v / tot * 100) + '%</span></li>';
-      }).join('') + '</ul></div>';
+      }).join('') + '</ul></div>' +
+      (semV.length ? '<div class="nota" style="margin-top:8px">Sem valor no período: ' + semV.map(esc).join(', ') + '.</div>' : '');
   }
 
   // Maiores gastos: por categoria ou pelas subcategorias de uma categoria
@@ -4784,7 +4788,8 @@ var IMP = (function () {
     var f = $('filtroCat').value, itens = [];
     if (!f) P.catS.forEach(function (c) { itens.push({ n:c.cat, v:valorPer(c.m) }); });
     else { var subs = P.subS[f] || {}; Object.keys(subs).forEach(function (s) { itens.push({ n:s, v:valorPer(subs[s]) }); }); }
-    itens = itens.filter(function (i) { return i.v > 0.004; }).sort(function (a, b) { return b.v - a.v; }).slice(0, 8);
+    itens = itens.filter(function (i) { return i.v > 0.004; }).sort(function (a, b) { return b.v - a.v; });
+    if (f) itens = itens.slice(0, 8);                 // por categoria mostra todas; dentro de uma categoria, as 8 maiores subcategorias
     if (!itens.length) { $('gMaiores').innerHTML = '<div class="vazio">Nenhum gasto no período.</div>'; return; }
     var W = largura('gMaiores'), lh = 28, L = Math.min(160, W * 0.38), Rr = 96, H = itens.length * lh, max = itens[0].v, svg = '';
     itens.forEach(function (it, i) {
@@ -6177,7 +6182,16 @@ var IMP = (function () {
     if (document.body.getAttribute('data-aba') === 'caixinhas') desenharCx();
     if (document.body.getAttribute('data-aba') === 'invest') { if (!doCache) carregarInv(); } else IV.d = null;
     if (document.body.getAttribute('data-aba') === 'lista' && !LISTA) carregarLista();
-    if (!doCache) { marcarAtualizando(false); gravarCache(); }
+    if (!doCache) { marcarAtualizando(false); gravarCache(); conferirCats(); }
+  }
+  // Categoria criada, renomeada ou excluída: se o painel foi montado com outra lista, busca de novo (uma vez por lista)
+  var catsPedidas = '';
+  function conferirCats() {
+    if (!D || !P || P.erro || !P.cads || P.ano !== D.ano || !D.tipos) return;
+    var s = JSON.stringify([D.tipos['Saída'].cats, D.tipos['Entrada'].cats]);
+    if (s === JSON.stringify(P.cads)) { catsPedidas = ''; return; }
+    if (s === catsPedidas) return;
+    catsPedidas = s; recarregarPainel();
   }
   var seqPainel = 0, seqDados = 0;
   function recarregarPainel() {
@@ -7031,7 +7045,7 @@ var IMP = (function () {
     if (msg) mostrarCad('ok', msg); else if (!conf) $('cadMsg').className = 'msg';
     ecoMsg(eco && msg ? 'ok' : '', eco ? msg : '');
     if (mudouP && msg && !eco) metaMsg(/^Meta gravada na Config/.test(msg) ? 'erro' : 'ok', msg); else metaMsg('', '');
-    if (mudou || criado) { LISTA = null; recarregarPainel(); } else if (mudouP) recarregarPainel();
+    if (mudou || criado) { LISTA = null; recarregarPainel(); } else if (mudouP) recarregarPainel(); else conferirCats();
     desenharCad();
   }
   function cadChamar(b, fn, arg, txt) {
@@ -7492,13 +7506,13 @@ var IMP = (function () {
     if (c && c.dados) { iniciar(c.dados, true); if (c.painel) aplicarPainel(c.painel, true); }
     // 2) busca os dados novos: o formulário (rápido) e o painel (mais pesado) em paralelo
     marcarAtualizando(true);
-    var nD = seqDados, nP = seqPainel;   // se a pessoa trocar de ano antes de chegar, estes dados são do ano anterior
-    google.script.run.withSuccessHandler(function (d) { if (nD === seqDados) iniciar(d, false); })
+    var painelNovo = false, nD = seqDados, nP = seqPainel;   // se a pessoa trocar de ano antes de chegar, estes dados são do ano anterior
+    google.script.run.withSuccessHandler(function (d) { if (nD === seqDados) { iniciar(d, false); if (painelNovo) conferirCats(); } })
       .withFailureHandler(function (e) {
         if (!D) $('carregando').textContent = 'Erro ao carregar: ' + (e.message || e);
       })
       .lfDados();
-    google.script.run.withSuccessHandler(function (p) { if (nP === seqPainel) aplicarPainel(p, false); })
+    google.script.run.withSuccessHandler(function (p) { if (nP === seqPainel) { painelNovo = true; aplicarPainel(p, false); } })
       .withFailureHandler(function (e) {
         if (nP !== seqPainel) return;
         marcarAtualizando(false);
