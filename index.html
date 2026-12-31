@@ -94,7 +94,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   // ---------- cadastros padrão (banco novo, sem importar a planilha) ----------
   var PADRAO = {
     'Entrada': ['Salário', 'Serviços / Freelas', 'Rendimentos', 'Reembolsos', 'Outras entradas', RESG],
-    'Saída': ['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Compras pessoais', 'Contas e assinaturas', 'Impostos e taxas', 'Dívidas e cartão', 'Outras saídas'],
+    'Saída': ['Moradia', 'Alimentação', 'Transporte', 'Saúde', 'Educação', 'Lazer', 'Viagem', 'Compras pessoais', 'Contas e assinaturas', 'Impostos e taxas', 'Dívidas e cartão', 'Outras saídas'],
     'Economia': ['Reserva de emergência', 'Investimentos'],
     formas: ['Pix', 'Débito', 'Crédito', 'Dinheiro', 'Boleto', 'Transferência'],
     cartoes: ['Cartão 1'],
@@ -106,6 +106,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
       'Alimentação': ['Mercado', 'Restaurante', 'Delivery', 'Padaria / Lanche'],
       'Transporte': ['Combustível', 'Aplicativo / Táxi', 'Transporte público', 'Manutenção do veículo', 'Estacionamento / Pedágio', 'Seguro / IPVA'],
       'Saúde': ['Plano de saúde', 'Consultas', 'Farmácia', 'Academia'],
+      'Viagem': ['Lanche', 'Mercado', 'Conveniência', 'Padaria', 'Gasolina', 'Transporte'],
       'Dívidas e cartão': [SUB_FATURA, 'Empréstimo', 'Parcelamento']
     },
     'Entrada': {}, 'Economia': {}
@@ -113,7 +114,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   // ---------- ícones das categorias (emoji: aparece até dentro das listas de escolha) ----------
   var ICONES_PADRAO = {
     'Entrada': { 'Salário': '💼', 'Serviços / Freelas': '💻', 'Rendimentos': '📈', 'Reembolsos': '🔁', 'Outras entradas': '💵', 'Resgate da caixinha': '🔓' },
-    'Saída': { 'Moradia': '🏠', 'Alimentação': '🍽️', 'Transporte': '🚗', 'Saúde': '🩺', 'Educação': '🎓', 'Lazer': '🎉', 'Compras pessoais': '🛍️',
+    'Saída': { 'Moradia': '🏠', 'Alimentação': '🍽️', 'Transporte': '🚗', 'Saúde': '🩺', 'Educação': '🎓', 'Lazer': '🎉', 'Viagem': '✈️', 'Compras pessoais': '🛍️',
                'Contas e assinaturas': '🧾', 'Impostos e taxas': '🏛️', 'Dívidas e cartão': '💳', 'Outras saídas': '📦' },
     'Economia': { 'Reserva de emergência': '🛟', 'Investimentos': '📊' }
   };
@@ -464,6 +465,25 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
     });
     return out;
   }
+  // Quem já usava o app tem a própria lista salva: inclui a categoria Viagem uma única vez (se a pessoa excluir depois, não volta)
+  async function incluirViagem() {
+    var aj = await ajustes();
+    if (aj.catViagem) return;
+    var c = cad(aj), L = c['Saída'], nome = L.filter(function (x) { return /^viage(m|ns)$/.test(semAcento(x).trim()); })[0];
+    if (!nome) {
+      if (L.length >= LIM.cats) return;               // lista cheia: tenta de novo quando houver espaço
+      nome = 'Viagem';
+      var p = L.indexOf('Lazer');
+      L.splice(p < 0 ? L.length : p + 1, 0, nome);
+      await gravarAj('cadastros', c);
+    }
+    var mapa = subsFixas(aj, c), m = mapa['Saída'][nome] = mapa['Saída'][nome] || [], antes = m.length;
+    SUBS_PADRAO['Saída']['Viagem'].forEach(function (s) {
+      if (!m.some(function (x) { return semAcento(x) === semAcento(s); })) m.push(s);
+    });
+    if (m.length > antes) await gravarAj('subs', mapa);
+    await gravarAj('catViagem', { em: new Date().toISOString() });
+  }
   // plano de um ano: { cats: { categoria: gasto por mês }, anuais: [{ id, nome, cat, mes, dia, valor }] }
   function planoDe(aj, ano) { var p = (aj.plano || {})[ano] || {}; return { cats: p.cats || {}, anuais: Array.isArray(p.anuais) ? p.anuais : [] }; }
   // metas do ano: as do cadastro, trocadas pelo que foi planejado para aquele ano
@@ -521,6 +541,7 @@ function semValores(t) { return OCULTO ? String(t).replace(/R\$\s?[−-]?\s?[\d.
   async function lfDados() {
     var limpos = 0;
     try { limpos = await limparNomesParcela(); } catch (e) {}
+    try { await incluirViagem(); } catch (e) {}
     var aj = await ajustes(), c = cad(aj), ano = await anoUso();
     var res = {
       ano: ano, hoje: hojeIso(), ss: 'db', anos: await anosComDados(), anoNovo: 0,
